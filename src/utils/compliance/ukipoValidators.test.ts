@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {validateTM3} from './trademarkValidator';
 import {validateDF2A} from './designValidator';
 import {estimateTM3Fee,estimateDF2AFee,feeScheduleFor} from '../../data/ukipo/fees/ukipoFees';
+import {NICE13_CLASS_INDEX,NICE13_DATA} from '../../data/ukipo/classification/nice13Terms';
 const applicant={legalName:'Example Studio Ltd',applicantType:'company' as const,addressForService:'1 Example Street, London, EC1A 1AA',country:'United Kingdom'};
 test('TM3 validator blocks missing applicant, mark and goods/services',()=>{
  const report=validateTM3({id:'t',applicant:{...applicant,legalName:''},markName:'',representation:{fileName:'',mimeType:'image/png',description:'',markType:'',colourClaim:'unknown',isLegible:false,isSingleRepresentation:true,containsMultipleSigns:false},goodsServices:[],proposedSeries:false,seriesMembers:[],seriesRationale:'',declarationConfirmed:false,filingRoute:'online',niceVersion:'NCL 13-2026',createdAt:'2026-12-19'});
@@ -23,3 +24,5 @@ test('effective-dated fee calculators return published 2026 estimates',()=>{
  assert.equal(estimateDF2AFee({date:'2026-12-19',route:'online',designs:10}).fee,85);
  assert.equal(estimateDF2AFee({date:'2026-12-19',route:'paper',designs:2}).fee,125);
 });
+
+test('NCL 13 index covers all 45 classes and does not overclaim term completeness',()=>{assert.equal(NICE13_CLASS_INDEX.length,45);assert.equal(NICE13_CLASS_INDEX[0].kind,'goods');assert.equal(NICE13_CLASS_INDEX[33].kind,'goods');assert.equal(NICE13_CLASS_INDEX[34].kind,'services');assert.equal(NICE13_CLASS_INDEX[44].kind,'services');assert.equal(NICE13_DATA.completeTerms,false);});
