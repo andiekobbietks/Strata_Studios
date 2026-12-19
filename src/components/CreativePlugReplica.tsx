@@ -12,6 +12,7 @@ import {
   Smartphone,
   Sparkles,
 } from 'lucide-react';
+import { ImageProvenanceBadge } from './ImageProvenanceBadge';
 
 interface CreativePlugReplicaProps {
   logoSvg: string;
