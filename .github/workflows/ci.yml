@@ -22,9 +22,9 @@ jobs:
         with:
           node-version: 22
       - name: Generate dependency lock for this legacy lockfile-free repository
-        run: npm install --package-lock-only --ignore-scripts
+        run: npm install --package-lock-only --ignore-scripts --legacy-peer-deps
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
       - name: Validate UKIPO source manifest
         run: npm run ukipo:sources:validate
       - name: Type-check
