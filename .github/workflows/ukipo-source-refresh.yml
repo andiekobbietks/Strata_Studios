@@ -1,0 +1,45 @@
+name: UKIPO source archive refresh
+
+on:
+  push:
+    branches:
+      - feat/ukipo-source-library
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh-source-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Install Chromium for HTML-to-PDF snapshots
+        run: npx playwright install --with-deps chromium
+      - name: Validate source manifest
+        run: npm run ukipo:sources:validate
+      - name: Archive official source versions
+        run: npm run ukipo:sources:sync
+      - name: Open review pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/ukipo-source-refresh
+          base: feat/ukipo-source-library
+          delete-branch: true
+          title: 'Refresh versioned UKIPO source archive'
+          commit-message: 'Archive updated official UKIPO and IP source versions'
+          body: |
+            Automated source refresh. New or changed source bytes are stored as immutable checksum-addressed versions.
+
+            **Review required:** compare candidate source versions and approve any compliance-rule changes separately. This PR does not activate new rule versions.
