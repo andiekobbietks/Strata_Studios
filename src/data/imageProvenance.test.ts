@@ -41,6 +41,7 @@ test('verified photography requires creator, source reference, evidence and docu
   assert.equal(isVerifiedPhotography(valid), true);
   assert.equal(isVerifiedPhotography({ ...valid, rights: 'unknown' }), false);
   assert.equal(isVerifiedPhotography({ ...valid, sourceReference: undefined }), false);
+  assert.equal(isVerifiedPhotography({ ...valid, evidence: ['   '] }), false);
 });
 
 test('preloaded restored artwork is not represented as an authenticated AI output', () => {
@@ -65,4 +66,5 @@ test('AI restoration requires a recorded tool, parent and output hash', () => {
   assert.equal(canLabelAiRestored(output), true);
   assert.equal(canLabelAiRestored({ ...output, sha256: undefined }), false);
   assert.equal(canLabelAiRestored({ ...output, toolOrModel: undefined }), false);
+  assert.equal(canLabelAiRestored({ ...output, sha256: 'not-a-hash' }), false);
 });
