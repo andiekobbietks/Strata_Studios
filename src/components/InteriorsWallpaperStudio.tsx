@@ -52,6 +52,7 @@ import {
 } from './ArtworkBeforeAfterComparator';
 import { ForensicExifInspectorPanel } from './ForensicExifInspectorPanel';
 import { StudioTooltip } from './StudioTooltip';
+import { ImageProvenanceBadge } from './ImageProvenanceBadge';
 import {
   startInteriorsWallpaperWizard,
   startIpProtectionSequenceTour,
@@ -118,6 +119,7 @@ export function InteriorsWallpaperStudio({
     PRELOADED_SHOWCASE_ARTWORK.restoredImageUrl
   );
   const [restoredSha256, setRestoredSha256] = useState<string | null>(null);
+  const [restorationProvenance, setRestorationProvenance] = useState<'restored-unverified' | 'ai-restored' | 'same-as-source'>('restored-unverified');
   const [visualState, setVisualState] = useState<ArtworkVisualState>('split');
   const [splitCompareTarget, setSplitCompareTarget] = useState<'restored' | 'vector'>('restored');
   const [stagingSource, setStagingSource] = useState<'restored' | 'vector'>('restored');
@@ -349,6 +351,7 @@ export function InteriorsWallpaperStudio({
   // Upload any new phone drawing (JPG, PNG, WebP, or PDF) -> immediate EXIF + local cleanup + layered vector!
   const handleUploadArtwork = useCallback(
     async (file: File) => {
+      setRestorationProvenance('same-as-source');
       setAiError(null);
       setForensicsLoading(true);
       try {
@@ -425,6 +428,7 @@ export function InteriorsWallpaperStudio({
         );
       }
       setRestoredImageUrl(data.dataUrl);
+      setRestorationProvenance('ai-restored');
       const rawOut = data.dataUrl.split(',')[1] || '';
       const rawBin = atob(rawOut);
       const outBytes = new Uint8Array(rawBin.length);
@@ -800,6 +804,9 @@ export function InteriorsWallpaperStudio({
                               <div className="text-[9px] font-mono text-[#5A6570] truncate">
                                 {room.audienceTag}
                               </div>
+                              <div className="mt-1">
+                                <ImageProvenanceBadge kind="unverified-photo" compact />
+                              </div>
                             </div>
                           </button>
                         </StudioTooltip>
@@ -887,6 +894,9 @@ export function InteriorsWallpaperStudio({
                       alt={activeRoom.name}
                       className="w-full h-full object-cover"
                     />
+                    <div className="absolute top-3 right-3 z-20">
+                      <ImageProvenanceBadge kind="unverified-photo" />
+                    </div>
 
                     {/* WALLPAPER OVERLAY — multiplied softly onto real room wall lighting */}
                     {displayMode === 'wallpaper' && seamlessTileUrl && (
@@ -1249,7 +1259,15 @@ export function InteriorsWallpaperStudio({
 
             {/* ══ SUBTAB 2: BEFORE / AFTER & LAYERED VECTOR PLATES ══ */}
             {subTab === 'artwork' && (
-              <ArtworkBeforeAfterComparator
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#E4E6E8] bg-white px-3 py-2">
+                  <span className="text-[10px] font-mono uppercase tracking-wide text-[#5A6570]">Artwork lineage</span>
+                  <ImageProvenanceBadge kind="source-export" />
+                  <span className="text-[#68737D]" aria-hidden="true">→</span>
+                  <ImageProvenanceBadge kind={restorationProvenance} />
+                  <span className="text-[10px] text-[#68737D]">Vector plates are local derivatives, not camera photographs.</span>
+                </div>
+                <ArtworkBeforeAfterComparator
                 artworkTitle={artworkTitle}
                 originalImageUrl={originalImageUrl}
                 restoredImageUrl={restoredImageUrl}
@@ -1279,7 +1297,8 @@ export function InteriorsWallpaperStudio({
                   void runLocalVectorTrace(restoredImageUrl, plateCount, artworkTitle)
                 }
                 onDownloadVectorSvg={handleDownloadVectorSvg}
-              />
+                />
+              </div>
             )}
 
             {/* ══ SUBTAB 3: FULL-WIDTH FORENSIC EXIF & CAMPAIGN MATRIX ══ */}
