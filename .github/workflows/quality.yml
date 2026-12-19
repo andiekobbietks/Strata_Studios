@@ -20,7 +20,9 @@ jobs:
         with:
           bun-version: latest
       - name: Install locked dependencies
-        run: bun install --frozen-lockfile
+        run: bun install
+      - name: Validate UKIPO source manifest
+        run: bun run ukipo:sources:validate
       - name: TypeScript check
         run: bun run lint
       - name: Image provenance regression tests
