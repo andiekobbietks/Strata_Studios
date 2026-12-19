@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { WebWorkerEngine } from '@embedpdf/engines/worker';
 import sourceManifest from '../../docs/ukipo/source-manifest.json';
-import { loadPdfDocument, renderPdfPageToDataUrl } from '../utils/pdfRenderer';
 
 type SourceItem = {
   id: string;
@@ -19,6 +19,7 @@ type ArchivePointer = {
   metadataPath: string;
   reviewStatus: string;
 };
+type PdfiumDocument = { pages: unknown[] };
 
 const sources = sourceManifest.sources as SourceItem[];
 
@@ -30,6 +31,9 @@ export function UkipoSourceLibrary() {
   const [pageImage, setPageImage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const engineRef = useRef<InstanceType<typeof WebWorkerEngine> | null>(null);
+  const documentRef = useRef<PdfiumDocument | null>(null);
+  const workerRef = useRef<Worker | null>(null);
 
   const selected = useMemo(
     () => sources.find((source) => source.id === selectedId) ?? sources[0],
@@ -43,23 +47,31 @@ export function UkipoSourceLibrary() {
     setPageNumber(1);
     setPageImage('');
     setError('');
+    documentRef.current = null;
+    engineRef.current = null;
 
     if (!selected || selected.kind !== 'pdf') return () => { cancelled = true; };
 
     setLoading(true);
+    const worker = new Worker(new URL('../workers/pdfium.worker.ts', import.meta.url), { type: 'module' });
+    const engine = new WebWorkerEngine(worker);
+    workerRef.current = worker;
+
     fetch(`/ukipo-sources/${selected.id}/current.json`)
       .then(async (response) => {
-        if (!response.ok) throw new Error('This source has not been archived in this build yet.');
+        if (!response.ok) throw new Error('This source has not been archived in this build yet. Run the UKIPO source sync command.');
         return response.json() as Promise<ArchivePointer>;
       })
       .then(async (pointer) => {
         if (cancelled) return;
         setArchive(pointer);
-        const document = await loadPdfDocument(pointer.versionPath);
+        const document = await engine.openDocumentUrl({ id: selected.id, url: pointer.versionPath }).toPromise();
         if (cancelled) return;
-        setPageCount(document.numPages);
-        const rendered = await renderPdfPageToDataUrl(document, 1, 1.15);
-        if (!cancelled) setPageImage(rendered.dataUrl);
+        engineRef.current = engine;
+        documentRef.current = document as PdfiumDocument;
+        setPageCount(document.pages.length);
+        const blob = await engine.renderPage(document, document.pages[0]).toPromise();
+        if (!cancelled) setPageImage(URL.createObjectURL(blob));
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load archived source.');
@@ -68,18 +80,31 @@ export function UkipoSourceLibrary() {
         if (!cancelled) setLoading(false);
       });
 
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      worker.terminate();
+      if (workerRef.current === worker) workerRef.current = null;
+      engineRef.current = null;
+      documentRef.current = null;
+    };
   }, [selected]);
 
+  useEffect(() => {
+    return () => {
+      if (pageImage.startsWith('blob:')) URL.revokeObjectURL(pageImage);
+    };
+  }, [pageImage]);
+
   async function changePage(nextPage: number) {
-    if (!archive || !selected || nextPage < 1 || nextPage > pageCount) return;
+    const engine = engineRef.current;
+    const document = documentRef.current;
+    if (!engine || !document || nextPage < 1 || nextPage > pageCount) return;
     setLoading(true);
     setError('');
     try {
-      const document = await loadPdfDocument(archive.versionPath);
-      const rendered = await renderPdfPageToDataUrl(document, nextPage, 1.15);
+      const blob = await engine.renderPage(document, document.pages[nextPage - 1]).toPromise();
       setPageNumber(nextPage);
-      setPageImage(rendered.dataUrl);
+      setPageImage(URL.createObjectURL(blob));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not render this page.');
     } finally {
@@ -143,6 +168,7 @@ export function UkipoSourceLibrary() {
                 </div>
               )}
               {loading && <p className="py-4 text-sm text-[#68737D]">Loading document…</p>}
+              {error && archive && <p role="alert" className="py-2 text-sm text-[#9B1C1C]">{error}</p>}
               {pageImage && (
                 <div className="rounded-xl border border-[#D8DCE0] bg-[#F6F7F8] p-3">
                   <img src={pageImage} alt={`Page ${pageNumber} of ${selected.title}`} className="mx-auto max-h-[720px] w-auto max-w-full shadow-sm" />
@@ -163,7 +189,7 @@ export function UkipoSourceLibrary() {
             </div>
           )}
           <p className="mt-4 text-[11px] leading-relaxed text-[#68737D]">
-            Reader engine: the repository's pinned PDF.js worker renderer. PDF.js is JavaScript-based with optional WASM decoding modules; this is not represented as a fully WASM PDF engine. Archived files are read-only originals.
+            Reader engine: PDFium compiled to WebAssembly, loaded from the pinned npm package and self-hosted by the Strata build. Archived source files are read-only originals.
           </p>
         </div>
       </div>
