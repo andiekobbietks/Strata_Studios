@@ -53,11 +53,11 @@ docs/ukipo/
   UKIPO_COMPLIANCE_UPGRADE_SPEC.md
 ```
 
-The manifest is the authoritative list of sources to synchronise. The archive is immutable and reviewable in Git history. For large archives, Git LFS or immutable object storage may be used, but the checksum and version metadata remain in Git.
+The manifest is the authoritative list of sources to synchronise. The archive is immutable and reviewable in Git history. For large archives, Git LFS or immutable object storage may be used, but the checksum and version metadata remain in Git. Where an issuing authority publishes an official PDF, preserve those exact bytes. Where it publishes only HTML, preserve the raw HTML response; any print-to-PDF rendition is a derived convenience copy and must never be labelled as the official original.
 
 ## 3. In-platform PDF reader
 
-Strata already depends on `pdfjs-dist` and has `src/utils/pdfRenderer.ts`. Reuse that existing PDF.js worker/rendering foundation rather than introducing a second reader without a demonstrated need.
+Strata already depends on `pdfjs-dist`, but the source-library reader now uses a dedicated PDFium WebAssembly engine via the pinned `@embedpdf/engines` and `@embedpdf/pdfium` packages. The existing PDF.js renderer remains available for the platform's existing PDF workflows.
 
 The reader workspace should provide:
 - PDF.js worker-based rendering, page navigation, zoom, fit-to-width and text selection/search;
@@ -68,7 +68,7 @@ The reader workspace should provide:
 - accessibility controls and keyboard navigation;
 - no modification or re-saving of the authoritative original PDF.
 
-**WASM clarification:** PDF.js is a JavaScript PDF renderer that can use WebAssembly modules for selected decoding paths; it is not itself a fully WebAssembly PDF engine. The first implementation should use the already-installed PDF.js reader and its pinned worker/assets. If a fully WASM PDFium/MuPDF engine is later required, evaluate and pin that engine separately, with licence, security, bundle-size, browser and regression review. Do not market the current PDF.js viewer as a fully WASM PDF engine.
+**WASM implementation:** the source library uses PDFium compiled to WebAssembly in a dedicated worker. The WASM binary is imported from the pinned npm package and bundled/self-hosted by Strata; it must not be fetched from a third-party CDN at runtime. The reader is read-only and must be regression-tested against the archived official PDFs. Review package and upstream PDFium licensing, security advisories, bundle size, browser support and worker lifecycle at each dependency update.
 
 ## 4. Trade mark preparation
 
