@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -35,7 +37,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: automation/ukipo-source-refresh
-          base: feat/ukipo-source-library
+          base: ${{ github.ref_name }}
           delete-branch: true
           title: 'Refresh versioned UKIPO source archive'
           commit-message: 'Archive updated official UKIPO and IP source versions'
