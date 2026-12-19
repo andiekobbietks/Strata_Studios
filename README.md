@@ -24,7 +24,8 @@ Strata Studio is a mobile-first Progressive Web App (PWA) and desktop creative p
    - [6.8 Automated Unit & BDD Test Suites](#68-automated-unit--bdd-test-suites)
 7. [Backend API Reference](#7-backend-api-reference)
 8. [Repository Structure](#8-repository-structure)
-9. [Testing, Portability & Security](#9-testing-portability--security)
+9. [Image Provenance Audit & ClickOps Runbook](#9-image-provenance-audit--clickops-runbook)
+10. [Testing, Portability & Security](#10-testing-portability--security)
 
 ---
 
@@ -275,7 +276,16 @@ Defined in `server.ts` (Express on port `3000`):
 
 ---
 
-## 9. Testing, Portability & Security
+## 9. Image Provenance Audit & ClickOps Runbook
+
+The repository includes a documented review of the image library's origin evidence and a repeatable graphical workflow:
+
+- [Image Provenance Audit](docs/IMAGE_PROVENANCE_AUDIT.md) — audit scope, four-commit history review, 47-raster inventory assessment, per-asset-group findings, metadata observations, duplicate/derivative analysis, limitations of the forensic engine, recommended provenance labels and register schema.
+- [Image Provenance ClickOps Runbook](docs/IMAGE_PROVENANCE_CLICKOPS.md) — step-by-step GitHub UI and desktop metadata-inspector procedure to review commits, inventory images, inspect EXIF/XMP/PDF metadata, compare duplicates, classify assets and preserve evidence without using a terminal.
+
+**Provenance policy:** JPEG/PNG/WebP format, photographic appearance, Git commit date, or missing EXIF does not prove camera capture or AI generation. Record origin type separately from evidence status, preserve unknowns as unknown, and never invent prompts, creators, licences or capture details. The existing SHA-256 utility fingerprints file bytes; it does not establish authorship or capture history.
+
+## 10. Testing, Portability & Security
 
 - **Security by Default:** All optional AI requests proxy strictly through `server.ts` using `process.env.GEMINI_API_KEY` with `store: false`, MIME validation, and payload limits. All user-uploaded SVGs are sanitized via `DOMPurify`, and Driver.js expandable popovers are constructed exclusively via safe DOM APIs (`createElement` + `textContent`) with zero `innerHTML` injection.
 - **Privacy on Export:** The Forensic EXIF Inspector flags embedded smartphone GPS coordinates and strips EXIF/GPS metadata automatically during canvas re-encoding for exported seamless wallpaper PNG tiles.
