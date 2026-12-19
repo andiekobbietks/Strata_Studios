@@ -17,6 +17,7 @@ type ArchivePointer = {
   sha256: string;
   versionPath: string;
   metadataPath: string;
+  derivedPdfPath?: string | null;
   reviewStatus: string;
 };
 type PdfiumDocument = { pages: any[] };
@@ -31,7 +32,7 @@ export function UkipoSourceLibrary() {
   const [pageImage, setPageImage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const engineRef = useRef<InstanceType<typeof WebWorkerEngine> | null>(null);
+  const engineRef = useRef<any>(null);
   const documentRef = useRef<PdfiumDocument | null>(null);
   const workerRef = useRef<Worker | null>(null);
 
