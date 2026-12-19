@@ -101,6 +101,7 @@ import type {
 import { isUkOohSceneId, type UkOohAudienceMode } from './data/ukOohGuide';
 import { StudioHeader, type WorkspaceTab } from './components/StudioHeader';
 import { HumanContributionMap } from './components/HumanContributionMap';
+import { UkipoSourceLibrary } from './components/UkipoSourceLibrary';
 import { BrandSwitcherBar } from './components/BrandSwitcherBar';
 import { LayerStackPanel } from './components/LayerStackPanel';
 import { PdfSheetsPanel, type PdfSourceMode } from './components/PdfSheetsPanel';
@@ -2651,7 +2652,10 @@ export default function App() {
             onClearPendingTour={() => setPendingInteriorsTour(null)}
           />
         ) : activeTab === 'evidence' ? (
-          <HumanContributionMap brandId={brand.id} brandName={brand.name} accentHex={brand.accentHex} />
+          <>
+            <HumanContributionMap brandId={brand.id} brandName={brand.name} accentHex={brand.accentHex} />
+            <UkipoSourceLibrary />
+          </>
         ) : activeTab === 'mockups' ? (
           <MockupViewport
             brand={brand}
