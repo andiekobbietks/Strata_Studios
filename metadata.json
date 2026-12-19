@@ -1,0 +1,6 @@
+{
+  "name": "Strata Studio",
+  "description": "Editable vector layer and brand production studio with PDF sheet decomposition and live SVG layer editing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

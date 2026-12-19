@@ -1,0 +1,514 @@
+import { useState } from 'react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Lock,
+  Unlock,
+  Layers,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import type { BrandProfile } from '../data/brandProfiles';
+import type { EditionPresetId, SpotPlateId } from '../data/nostalgiaCrest';
+import type {
+  CanvasRenderSettings,
+  LayerAlignMode,
+  SvgLayerItem,
+} from '../utils/svgLayerEngine';
+import { StudioTooltip } from './StudioTooltip';
+
+interface LayerStackPanelProps {
+  brand: BrandProfile;
+  layers: SvgLayerItem[];
+  selectedLayerId: string | null;
+  selectedLayerIds?: string[];
+  settings: CanvasRenderSettings;
+  sourceLabel: string;
+  dropShadowVisible: boolean;
+  onSelectLayer: (layerId: string, additive?: boolean) => void;
+  onSelectAllVisible?: () => void;
+  onClearSelection?: () => void;
+  onAlignSelected?: (mode: LayerAlignMode) => void;
+  onResetSelectedTransforms?: () => void;
+  onToggleVisibility: (layerId: string) => void;
+  onToggleLock: (layerId: string) => void;
+  onMoveLayer: (layerId: string, direction: 'up' | 'down') => void;
+  onReorderLayerIndex?: (fromPaintIdx: number, toPaintIdx: number) => void;
+  onApplyPreset: (presetId: EditionPresetId) => void;
+  onSelectSpotPlate: (plate: SpotPlateId) => void;
+  onToggleDropShadow: () => void;
+}
+
+export function LayerStackPanel({
+  brand,
+  layers,
+  selectedLayerId,
+  selectedLayerIds,
+  settings,
+  sourceLabel,
+  dropShadowVisible,
+  onSelectLayer,
+  onSelectAllVisible,
+  onClearSelection,
+  onAlignSelected,
+  onResetSelectedTransforms,
+  onToggleVisibility,
+  onToggleLock,
+  onMoveLayer,
+  onReorderLayerIndex,
+  onApplyPreset,
+  onSelectSpotPlate,
+  onToggleDropShadow,
+}: LayerStackPanelProps) {
+  const effectiveSelectedIds =
+    selectedLayerIds && selectedLayerIds.length > 0
+      ? selectedLayerIds
+      : selectedLayerId
+        ? [selectedLayerId]
+        : [];
+  const [dragVisualIdx, setDragVisualIdx] = useState<number | null>(null);
+  const [dropVisualIdx, setDropVisualIdx] = useState<number | null>(null);
+  const displayLayers = [...layers].reverse();
+  const visibleCount = layers.filter((l) => l.visible).length;
+  const spotPlates = brand.spotPlates;
+  const activePlateObj = spotPlates.find((p) => p.id === settings.activePlate);
+  const activePlateIdx = Math.max(
+    0,
+    spotPlates.findIndex((p) => p.id === settings.activePlate)
+  );
+  const shadowLabel = brand.isCustom
+    ? 'Soft Relief Shadow'
+    : brand.id === 'aktops'
+      ? '404 Fringe (#39FF14)'
+      : brand.id === 'strata'
+        ? 'Datum Ticks (#C4422C)'
+        : brand.id === 'sharon'
+          ? 'Relief Shadow (#DFD6C8)'
+          : 'Drop Shadow (#DFD2BF)';
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0">
+      {/* Edition Presets matching the 9 PDF production sheets */}
+      <div className="p-4 border-b border-[#E4E6E8]">
+        <div className="flex items-baseline justify-between gap-2 mb-2">
+          <h2 className="text-xs font-semibold text-[#11181C]">
+            Production Editions
+          </h2>
+          <span className="text-xs text-[#68737D] font-mono tabular-nums">
+            {brand.editionPresets.length} sheets
+          </span>
+        </div>
+        <label htmlFor="edition-preset-select" className="sr-only">
+          Production edition preset
+        </label>
+        <select
+          id="edition-preset-select"
+          value={settings.presetId === 'custom' ? '' : settings.presetId}
+          onChange={(e) => {
+            if (e.target.value) {
+              onApplyPreset(e.target.value as EditionPresetId);
+            }
+          }}
+          className="w-full h-9 px-2.5 text-xs font-medium text-[#11181C] bg-[#F8F9FA] border border-[#D8DCE0] rounded-md focus:outline-none focus:border-[#11181C]"
+        >
+          {settings.presetId === 'custom' && (
+            <option value="">Custom Layer Configuration</option>
+          )}
+          {brand.editionPresets.map((preset) => (
+            <option key={preset.id} value={preset.id}>
+              {preset.sheetNumber}. {preset.label}
+            </option>
+          ))}
+        </select>
+
+        {/* Drop-Shadow Quick Stripper Switch */}
+        <div className="mt-2.5 flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#F8F9FA] border border-[#E4E6E8] rounded-md">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Sparkles className="w-3.5 h-3.5 text-[#5A6570] shrink-0" aria-hidden="true" />
+            <span className="text-[11px] font-medium text-[#11181C] truncate">
+              {shadowLabel}
+            </span>
+          </div>
+          <StudioTooltip
+            label={dropShadowVisible ? 'Strip drop-shadow layer' : 'Restore drop-shadow layer'}
+            hint="Turn off for crisp DTF, UKIPO & 1-screen apparel prints; keep on for dimensional proofs"
+            side="right"
+          >
+            <button
+              type="button"
+              role="switch"
+              aria-checked={dropShadowVisible}
+              aria-label="Toggle drop-shadow slivers"
+              onClick={onToggleDropShadow}
+              data-testid="drop-shadow-switch"
+              className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors"
+              style={{
+                backgroundColor: dropShadowVisible ? brand.accentHex : '#CBD2D9',
+              }}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                  dropShadowVisible ? 'translate-x-4.5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </StudioTooltip>
+        </div>
+
+        {/* Spot-colour separation plate filter with smooth sliding active indicator */}
+        <div className="mt-3">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs text-[#5A6570]">Spot-colour plate filter</span>
+            <span
+              key={`${brand.id}-${settings.activePlate}`}
+              className="strata-label-enter text-[10px] font-mono text-[#68737D]"
+            >
+              {activePlateObj?.id === 'all' ? 'All' : activePlateObj?.swatch}
+            </span>
+          </div>
+          <div className="relative grid grid-cols-5 gap-1 bg-[#F2F4F6] p-1 rounded-md">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 rounded bg-white shadow-xs transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                width: 'calc((100% - 8px - 16px) / 5)',
+                transform: `translateX(calc(${activePlateIdx} * (100% + 4px)))`,
+              }}
+            />
+            {spotPlates.map((plate) => {
+              const active = settings.activePlate === plate.id;
+              return (
+                <StudioTooltip key={plate.id} label={plate.label} hint={plate.hint}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectSpotPlate(plate.id)}
+                    aria-label={`Isolate ${plate.label}`}
+                    aria-pressed={active}
+                    className={`relative z-10 flex items-center justify-center h-7 rounded text-[11px] font-medium transition-colors duration-150 ${
+                      active
+                        ? 'text-[#11181C]'
+                        : 'text-[#5A6570] hover:text-[#11181C]'
+                    }`}
+                  >
+                    {plate.id === 'all' ? (
+                      'All'
+                    ) : (
+                      <span
+                        className={`w-3.5 h-3.5 rounded-xs border border-black/15 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                          active ? 'scale-110' : 'scale-100'
+                        }`}
+                        style={{ backgroundColor: plate.swatch }}
+                      />
+                    )}
+                  </button>
+                </StudioTooltip>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Editable <g> Layer Stack */}
+      <div className="px-4 py-2.5 border-b border-[#E4E6E8] space-y-2">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-xs font-semibold text-[#11181C] truncate">
+            SVG Layer Stack
+          </h2>
+          <span className="text-[11px] text-[#68737D] font-mono tabular-nums whitespace-nowrap shrink-0">
+            {visibleCount}/{layers.length} visible
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10px] text-[#68737D] truncate">
+            {effectiveSelectedIds.length > 1
+              ? `${effectiveSelectedIds.length} layers selected · Shift+Click`
+              : sourceLabel}
+          </p>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onSelectAllVisible && (
+              <button
+                type="button"
+                data-testid="select-all-layers-btn"
+                onClick={onSelectAllVisible}
+                className="text-[10px] font-medium text-[#5A6570] hover:text-[#11181C]"
+              >
+                All
+              </button>
+            )}
+            {onClearSelection && effectiveSelectedIds.length > 1 && (
+              <button
+                type="button"
+                onClick={onClearSelection}
+                className="text-[10px] font-medium text-[#5A6570] hover:text-[#11181C]"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Alignment Toolbar (single layer -> artboard, multi-select -> selection bounds) */}
+        {onAlignSelected && effectiveSelectedIds.length > 0 && (
+          <div
+            role="group"
+            aria-label="Align selected layers"
+            data-testid="layer-align-toolbar"
+            className="flex items-center justify-between gap-0.5 p-1 bg-[#F2F4F6] rounded-md"
+          >
+            {[
+              { mode: 'left' as const, label: 'Align Left', Icon: AlignStartVertical },
+              { mode: 'center-x' as const, label: 'Center Horizontal', Icon: AlignCenterVertical },
+              { mode: 'right' as const, label: 'Align Right', Icon: AlignEndVertical },
+              { mode: 'top' as const, label: 'Align Top', Icon: AlignStartHorizontal },
+              { mode: 'center-y' as const, label: 'Center Vertical', Icon: AlignCenterHorizontal },
+              { mode: 'bottom' as const, label: 'Align Bottom', Icon: AlignEndHorizontal },
+            ].map(({ mode, label, Icon }) => (
+              <button
+                key={mode}
+                type="button"
+                title={label}
+                aria-label={label}
+                data-testid={`align-${mode}-btn`}
+                onClick={() => onAlignSelected(mode)}
+                className="p-1 text-[#4B5563] hover:text-[#11181C] hover:bg-white rounded transition-colors"
+              >
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            ))}
+            {onResetSelectedTransforms && (
+              <button
+                type="button"
+                title="Reset Layer Position & Scale"
+                aria-label="Reset Layer Position and Scale"
+                data-testid="reset-transform-btn"
+                onClick={onResetSelectedTransforms}
+                className="p-1 text-[#4B5563] hover:text-[#11181C] hover:bg-white rounded transition-colors border-l border-[#D8DCE0] ml-0.5 pl-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div
+        data-tour="layer-stack"
+        className="flex-1 overflow-y-auto divide-y divide-[#EFEFEF]"
+        role="list"
+        aria-label="Editable SVG layers"
+        data-testid="svg-layer-list"
+      >
+        {displayLayers.length === 0 ? (
+          <div className="p-6 text-center text-xs text-[#68737D]">
+            <Layers className="w-5 h-5 mx-auto mb-2 text-[#9AA3AC]" aria-hidden="true" />
+            No editable &lt;g&gt; layers detected in the current SVG.
+          </div>
+        ) : (
+          displayLayers.map((layer, visualIndex) => {
+            const isSelected = effectiveSelectedIds.includes(layer.id);
+            const isTop = visualIndex === 0;
+            const isBottom = visualIndex === displayLayers.length - 1;
+            const isDragging = dragVisualIdx === visualIndex;
+            const isDropTarget = dropVisualIdx === visualIndex && dragVisualIdx !== null && dragVisualIdx !== visualIndex;
+
+            return (
+              <div
+                key={layer.id}
+                role="listitem"
+                draggable={Boolean(onReorderLayerIndex)}
+                onDragStart={(e) => {
+                  setDragVisualIdx(visualIndex);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(visualIndex));
+                }}
+                onDragOver={(e) => {
+                  if (!onReorderLayerIndex) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dropVisualIdx !== visualIndex) {
+                    setDropVisualIdx(visualIndex);
+                  }
+                }}
+                onDragLeave={() => {
+                  if (dropVisualIdx === visualIndex) {
+                    setDropVisualIdx(null);
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (onReorderLayerIndex && dragVisualIdx !== null && dragVisualIdx !== visualIndex) {
+                    const fromPaintIdx = layers.length - 1 - dragVisualIdx;
+                    const toPaintIdx = layers.length - 1 - visualIndex;
+                    onReorderLayerIndex(fromPaintIdx, toPaintIdx);
+                  }
+                  setDragVisualIdx(null);
+                  setDropVisualIdx(null);
+                }}
+                onDragEnd={() => {
+                  setDragVisualIdx(null);
+                  setDropVisualIdx(null);
+                }}
+                data-layer-id={layer.id}
+                data-layer-visible={String(layer.visible)}
+                style={
+                  isDropTarget
+                    ? { backgroundColor: brand.accentSoftBg, outline: `2px dashed ${brand.accentHex}`, outlineOffset: '-2px' }
+                    : isSelected
+                      ? { backgroundColor: brand.accentSoftBg }
+                      : undefined
+                }
+                className={`group flex items-center gap-1 px-2.5 py-2 transition-colors duration-200 ${
+                  isDragging ? 'opacity-45' : ''
+                } ${isSelected ? '' : 'bg-white hover:bg-[#F7F8F9]'}`}
+              >
+                {/* Drag Handle */}
+                {onReorderLayerIndex && (
+                  <span
+                    title="Drag to reorder layer paint depth"
+                    className="p-0.5 text-[#B2BAC2] group-hover:text-[#5A6570] cursor-grab active:cursor-grabbing shrink-0"
+                    aria-hidden="true"
+                  >
+                    <GripVertical className="w-3.5 h-3.5" />
+                  </span>
+                )}
+
+                {/* Visibility Toggle */}
+                <StudioTooltip
+                  label={layer.visible ? `Hide ${layer.label}` : `Show ${layer.label}`}
+                  hint="Toggle layer visibility in live SVG & exports"
+                  side="right"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onToggleVisibility(layer.id)}
+                    aria-label={
+                      layer.visible
+                        ? `Hide ${layer.label}`
+                        : `Show ${layer.label}`
+                    }
+                    aria-pressed={layer.visible}
+                    style={layer.visible ? { color: brand.accentHex } : undefined}
+                    className={`p-1.5 rounded hover:bg-black/5 transition-all duration-150 active:scale-90 shrink-0 ${
+                      layer.visible ? '' : 'text-[#9AA3AC]'
+                    }`}
+                  >
+                    <span className="relative block w-3.5 h-3.5">
+                      <Eye
+                        className={`w-3.5 h-3.5 absolute inset-0 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                          layer.visible
+                            ? 'opacity-100 scale-100'
+                            : 'opacity-0 scale-75'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <EyeOff
+                        className={`w-3.5 h-3.5 absolute inset-0 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                          layer.visible
+                            ? 'opacity-0 scale-75'
+                            : 'opacity-100 scale-100'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+                </StudioTooltip>
+
+                {/* Select Layer Button (Shift/Ctrl/Cmd for multi-select) */}
+                <button
+                  type="button"
+                  onClick={(e) =>
+                    onSelectLayer(layer.id, e.shiftKey || e.metaKey || e.ctrlKey)
+                  }
+                  className={`flex-1 min-w-0 text-left py-0.5 focus-visible:outline-2 focus-visible:outline-[#11181C] rounded-xs transition-opacity duration-200 ${
+                    layer.visible ? 'opacity-100' : 'opacity-65'
+                  }`}
+                >
+                  <div
+                    style={
+                      layer.visible && isSelected
+                        ? { color: brand.accentHex }
+                        : undefined
+                    }
+                    className={`text-xs font-medium truncate ${
+                      layer.visible
+                        ? isSelected
+                          ? ''
+                          : 'text-[#11181C]'
+                        : 'text-[#8C96A0] line-through'
+                    }`}
+                  >
+                    {layer.label}
+                  </div>
+                  <div className="text-[11px] text-[#68737D] font-mono tabular-nums truncate">
+                    {layer.pathCount > 0 &&
+                      `${layer.pathCount} ${layer.pathCount === 1 ? 'path' : 'paths'}`}
+                    {layer.pathCount > 0 && layer.textCount > 0 && ' · '}
+                    {layer.textCount > 0 && `${layer.textCount} text`}
+                    {layer.fillOverride && ` · ${layer.fillOverride}`}
+                  </div>
+                </button>
+
+                {/* Z-order & Lock Controls */}
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <StudioTooltip label="Move layer forward" hint="Raise in SVG paint order">
+                    <button
+                      type="button"
+                      disabled={isTop}
+                      onClick={() => onMoveLayer(layer.id, 'up')}
+                      aria-label={`Move ${layer.label} forward`}
+                      className="p-1 rounded text-[#5A6570] hover:text-[#11181C] hover:bg-black/5 disabled:opacity-30 disabled:pointer-events-none"
+                    >
+                      <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </StudioTooltip>
+                  <StudioTooltip label="Move layer backward" hint="Lower in SVG paint order">
+                    <button
+                      type="button"
+                      disabled={isBottom}
+                      onClick={() => onMoveLayer(layer.id, 'down')}
+                      aria-label={`Move ${layer.label} backward`}
+                      className="p-1 rounded text-[#5A6570] hover:text-[#11181C] hover:bg-black/5 disabled:opacity-30 disabled:pointer-events-none"
+                    >
+                      <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </StudioTooltip>
+                  <StudioTooltip
+                    label={layer.locked ? 'Unlock layer' : 'Lock layer'}
+                    hint={layer.locked ? 'Allow colour & opacity edits' : 'Protect layer from accidental edits'}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleLock(layer.id)}
+                      aria-label={
+                        layer.locked ? `Unlock ${layer.label}` : `Lock ${layer.label}`
+                      }
+                      aria-pressed={layer.locked}
+                      className={`p-1 rounded hover:bg-black/5 ${
+                        layer.locked ? 'text-[#7D1416]' : 'text-[#9AA3AC] hover:text-[#5A6570]'
+                      }`}
+                    >
+                      {layer.locked ? (
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </StudioTooltip>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}
