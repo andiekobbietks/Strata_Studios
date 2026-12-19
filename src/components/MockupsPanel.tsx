@@ -36,6 +36,7 @@ import {
 import { findUniversalMockupById } from '../utils/visualSemanticsEngine';
 import { StudioTooltip } from './StudioTooltip';
 import { ImageProvenanceBadge } from './ImageProvenanceBadge';
+import { getMockupProvenanceRecord } from '../data/imageProvenance';
 
 export type MockupInkMode = 'auto' | 'live' | 'gold' | 'cream' | 'ukipo';
 
@@ -279,7 +280,7 @@ export function MockupsPanel({
                     <div className="mt-1">
                       <ImageProvenanceBadge
                         compact
-                        kind={scene.id.startsWith('aktops-') && scene.id !== 'aktops-collection-hub'
+                        kind={getMockupProvenanceRecord(scene.id).origin === 'generated-image'
                           ? 'generated-mockup'
                           : 'mockup'}
                       />
