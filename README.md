@@ -11,7 +11,6 @@ Strata Studio is a mobile-first Progressive Web App (PWA) and desktop creative p
 1. [Quick Start](#1-quick-start)
 2. [Environment Variables & Offline-First Architecture](#2-environment-variables--offline-first-architecture)
 3. [Design Constitution & Cognitive-Science UX Principles](#3-design-constitution--cognitive-science-ux-principles)
-   - [UI System & Component Catalogue](#ui-system--component-catalogue)
 4. [Core Studio Modalities](#4-core-studio-modalities)
 5. [Universal 3-Level Societal Tooltip & Personal Guide Library](#5-universal-3-level-societal-tooltip--personal-guide-library)
 6. [Complete Artifacts & Personal Library Inventory](#6-complete-artifacts--personal-library-inventory)
@@ -89,7 +88,7 @@ Copy `.env.example` to `.env` if running locally outside AI Studio:
 Strata Studio is engineered around established HCI, cognitive psychology, and editorial craft literature:
 
 - **Strict Zero-Gradient Surface Discipline:** Pure flat architectural surfaces, sharp `1px` structural hairlines, and high-contrast typography—never decorative CSS gradients or neon glow clutter.
-- **Cognitive Load Theory (Sweller) & Hick's Law:** Navigation is grouped into bounded workspace areas and `<= 4` sub-tabs per modality, minimizing extraneous choice paralysis.
+- **Cognitive Load Theory (Sweller) & Hick's Law:** Navigation is bounded to 6 top-level workspace tabs and `<= 4` sub-tabs per modality, minimizing extraneous choice paralysis.
 - **Progressive Disclosure (Nielsen):** Complex print, legal, and forensic controls stay cleanly tucked behind expandable accordions, pinned tooltips, and a **3-Level Societal Audience Switcher** (`Everyday & Starter` · `Brand Builder & Business` · `Pro Agency, Legal & Print`).
 - **Dual Coding (Paivio):** Every technical metric (repeat dimensions, safe-zone frames, Pantone swatches, Before/After fidelity, UK OOH viewing distances) pairs visual proof directly with plain-language or specialist copy.
 - **Fitts's Law & Mobile-First PWA Ergonomics:** Primary touch targets enforce `>= 40–44px` height, mobile navigation sits in the thumb-zone bottom bar (`60px`), and `vite-plugin-pwa` caches studio assets for offline use.
@@ -123,7 +122,6 @@ Project notes and checklist states are saved in browser local storage on the cur
 | **Mockups** | `MockupViewport.tsx`, `UkOohGuideMenu.tsx`, `Mockup3DViewport.tsx` | Interactive drag/zoom compositing across 20 HD scenes (Men's/Women's Techwear, Bags, Hardware, Heritage Retail, Editorial, Creative Plug Web Replica, and **6 authentic UK Billboards & London Transit formats**) plus Three.js 3D preview and Route UK safe-zone overlays. |
 | **Brand Kit** | `BrandKitViewport.tsx`, `PaletteSwatchTooltip.tsx`, `UkipoPreflightHubView.tsx` | Interactive **Pantone PMS Coated + CMYK** swatch tooltips (hover + click-to-pin), WCAG AA/AAA & FOGRA39 TAC preflight checks, 4 black spot-separation films, editable UKIPO TM3 Nice Classes with superscript footnotes (`¹–⁶`), Brand Guidelines PDF, and bulk ZIP export. |
 | **PDF Sheets** | `PdfSheetsPanel.tsx` | Live 9-sheet PDF renderer, server-side cubic Bezier PDF path extraction (`1,186` exact paths on Nostalgia D'Italia), and optional Nano Banana 3 layered SVG/RGBA/cutout tools. |
-| **Contribution** | `HumanContributionMap.tsx` | Traffic-light human contribution evidence map, locally saved checklists, missing/unverified/disputed states, and a live component catalogue. |
 
 ---
 
@@ -301,10 +299,13 @@ The repository includes the original findings report and two repeatable ways to 
 - [Image Provenance Audit](docs/IMAGE_PROVENANCE_AUDIT.md) — audit scope, four-commit history review, 47-raster inventory assessment, per-asset-group findings, metadata observations, duplicate/derivative analysis, limitations of the forensic engine, recommended provenance labels and register schema.
 - [Image Provenance ClickOps Runbook](docs/IMAGE_PROVENANCE_CLICKOPS.md) — step-by-step GitHub UI and desktop metadata-inspector procedure to review commits, inventory images, inspect EXIF/XMP/PDF metadata, compare duplicates, classify assets and preserve evidence without a terminal.
 - [Image Provenance Command-Line & AI-Assisted Runbook](docs/IMAGE_PROVENANCE_CLI_RUNBOOK.md) — Git history commands, Bash/macOS/Linux and Windows PowerShell inventory, ExifTool metadata extraction, file-format/dimension checks, SHA-256 duplicate detection, PDF inspection, optional Python inventory, safe AI-assisted analysis and a review-before-commit workflow.
+- [Image Provenance Registry & Review Policy](docs/IMAGE_PROVENANCE_REGISTRY.md) — typed origin/assessment register, evidence and rights requirements, badge-promotion rules, artwork lineage, regression checks and CI workflow.
 
 **Provenance policy:** JPEG/PNG/WebP format, photographic appearance, Git commit date, or missing EXIF does not prove camera capture or AI generation. Record origin type separately from evidence status, preserve unknowns as unknown, and never invent prompts, creators, licences or capture details. SHA-256 fingerprints file bytes; it does not establish authorship or capture history.
 
 ## 10. Testing, Portability & Security
+
+Image provenance checks are included in CI and can be run locally with `bun run lint`, `bun run test`, and `bun run build` (see `.github/workflows/quality.yml`).
 
 - **Security by Default:** All optional AI requests proxy strictly through `server.ts` using `process.env.GEMINI_API_KEY` with `store: false`, MIME validation, and payload limits. All user-uploaded SVGs are sanitized via `DOMPurify`, and Driver.js expandable popovers are constructed exclusively via safe DOM APIs (`createElement` + `textContent`) with zero `innerHTML` injection.
 - **Privacy on Export:** The Forensic EXIF Inspector flags embedded smartphone GPS coordinates and strips EXIF/GPS metadata automatically during canvas re-encoding for exported seamless wallpaper PNG tiles.
