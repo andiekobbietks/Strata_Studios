@@ -1,4 +1,5 @@
 export type ImageProvenanceKind =
+  | 'verified-photography'
   | 'generated-mockup'
   | 'mockup'
   | 'unverified-photo'
@@ -10,6 +11,11 @@ export type ImageProvenanceKind =
   | 'same-as-source';
 
 const BADGE_COPY: Record<ImageProvenanceKind, { label: string; detail: string; className: string }> = {
+  'verified-photography': {
+    label: 'Verified photography',
+    detail: 'Use only when the original/source evidence, creator or custodian, capture context, and rights record have been reviewed and recorded.',
+    className: 'border-emerald-300 bg-emerald-50 text-emerald-900',
+  },
   'generated-mockup': {
     label: 'Generated mock-up',
     detail: 'The scene definition identifies this asset as a generated blank; it is not verified product photography.',
