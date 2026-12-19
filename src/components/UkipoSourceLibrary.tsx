@@ -20,12 +20,15 @@ type ArchivePointer = {
   reviewStatus: string;
 };
 type PdfiumDocument = { pages: any[] };
+type SourceMetadata = { retrievedAt: string; finalUrl: string; contentType: string; etag?: string | null; lastModified?: string | null };
 
 const sources = sourceManifest.sources as SourceItem[];
 
 export function UkipoSourceLibrary() {
   const [selectedId, setSelectedId] = useState(sources[0]?.id ?? '');
   const [archive, setArchive] = useState<ArchivePointer | null>(null);
+  const [metadata, setMetadata] = useState<SourceMetadata | null>(null);
+  const [zoom, setZoom] = useState(100);
   const [pageCount, setPageCount] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageImage, setPageImage] = useState('');
@@ -43,6 +46,7 @@ export function UkipoSourceLibrary() {
   useEffect(() => {
     let cancelled = false;
     setArchive(null);
+    setMetadata(null);
     setPageCount(0);
     setPageNumber(1);
     setPageImage('');
@@ -65,6 +69,8 @@ export function UkipoSourceLibrary() {
       .then(async (pointer) => {
         if (cancelled) return;
         setArchive(pointer);
+        const metadataResponse = await fetch(pointer.metadataPath);
+        if (metadataResponse.ok && !cancelled) setMetadata(await metadataResponse.json() as SourceMetadata);
         const document = await engine.openDocumentUrl({ id: selected.id, url: pointer.versionPath }).toPromise();
         if (cancelled) return;
         engineRef.current = engine;
@@ -98,8 +104,11 @@ export function UkipoSourceLibrary() {
         if (!response.ok) throw new Error('This page snapshot has not yet been archived. Run the UKIPO source sync command.');
         return response.json() as Promise<ArchivePointer>;
       })
-      .then((pointer) => {
-        if (!cancelled) setArchive(pointer);
+      .then(async (pointer) => {
+        if (cancelled) return;
+        setArchive(pointer);
+        const metadataResponse = await fetch(pointer.metadataPath);
+        if (metadataResponse.ok && !cancelled) setMetadata(await metadataResponse.json() as SourceMetadata);
       })
       .catch((reason: unknown) => {
         if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load archived page snapshot.');
@@ -189,17 +198,22 @@ export function UkipoSourceLibrary() {
                   {error || 'This PDF has not yet been synced into the versioned archive. The official source link remains available above.'}
                 </div>
               )}
+              {metadata && <p className="mb-3 text-xs text-[#68737D]">Archived {new Date(metadata.retrievedAt).toLocaleString()} · {metadata.contentType}</p>}
               {loading && <p className="py-4 text-sm text-[#68737D]">Loading document…</p>}
               {error && archive && <p role="alert" className="py-2 text-sm text-[#9B1C1C]">{error}</p>}
               {pageImage && (
-                <div className="rounded-xl border border-[#D8DCE0] bg-[#F6F7F8] p-3">
-                  <img src={pageImage} alt={`Page ${pageNumber} of ${selected.title}`} className="mx-auto max-h-[720px] w-auto max-w-full shadow-sm" />
+                <div className="overflow-auto rounded-xl border border-[#D8DCE0] bg-[#F6F7F8] p-3">
+                  <img src={pageImage} alt={`Page ${pageNumber} of ${selected.title}`} style={{ width: `${zoom}%` }} className="mx-auto max-w-none shadow-sm" />
                 </div>
               )}
               {pageCount > 0 && (
                 <div className="mt-3 flex items-center justify-between">
                   <button type="button" disabled={pageNumber <= 1 || loading} onClick={() => void changePage(pageNumber - 1)} className="rounded-lg border border-[#D8DCE0] px-3 py-2 text-sm disabled:opacity-40">Previous</button>
-                  <span className="text-xs tabular-nums text-[#68737D]">Page {pageNumber} of {pageCount}</span>
+                  <div className="flex items-center gap-2">
+                    <button type="button" disabled={zoom <= 50} onClick={() => setZoom((value) => Math.max(50, value - 25))} className="rounded-lg border border-[#D8DCE0] px-2 py-1 text-sm disabled:opacity-40" aria-label="Zoom out">−</button>
+                    <span className="text-xs tabular-nums text-[#68737D]">{zoom}% · Page {pageNumber} of {pageCount}</span>
+                    <button type="button" disabled={zoom >= 200} onClick={() => setZoom((value) => Math.min(200, value + 25))} className="rounded-lg border border-[#D8DCE0] px-2 py-1 text-sm disabled:opacity-40" aria-label="Zoom in">+</button>
+                  </div>
                   <button type="button" disabled={pageNumber >= pageCount || loading} onClick={() => void changePage(pageNumber + 1)} className="rounded-lg border border-[#D8DCE0] px-3 py-2 text-sm disabled:opacity-40">Next</button>
                 </div>
               )}
@@ -208,6 +222,7 @@ export function UkipoSourceLibrary() {
             <div className="mt-4">
               {archive ? (
                 <>
+                  {metadata && <p className="mb-3 text-xs text-[#68737D]">Archived {new Date(metadata.retrievedAt).toLocaleString()} · {metadata.contentType}</p>}
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
                     <span className="rounded-full bg-[#E9F2E9] px-2.5 py-1 text-[#1C381D]">Archived HTML snapshot</span>
                     <span className="text-[#68737D]">SHA-256: {archive.sha256}</span>
