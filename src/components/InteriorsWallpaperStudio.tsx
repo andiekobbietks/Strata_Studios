@@ -118,6 +118,7 @@ export function InteriorsWallpaperStudio({
   const [restoredImageUrl, setRestoredImageUrl] = useState<string>(
     PRELOADED_SHOWCASE_ARTWORK.restoredImageUrl
   );
+  const [originalSha256, setOriginalSha256] = useState<string | null>(null);
   const [restoredSha256, setRestoredSha256] = useState<string | null>(null);
   const [restorationProvenance, setRestorationProvenance] = useState<'restored-unverified' | 'ai-restored' | 'same-as-source'>('restored-unverified');
   const [sourceProvenance, setSourceProvenance] = useState<'source-export' | 'uploaded-source'>('source-export');
@@ -366,6 +367,7 @@ export function InteriorsWallpaperStudio({
           hasRestoredMaster: true,
         });
         setForensics(report);
+        setOriginalSha256(report.sha256);
         setArtworkTitle(file.name.replace(/\.[^.]+$/, '') || 'Uploaded Hand Drawing');
 
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
@@ -1268,6 +1270,11 @@ export function InteriorsWallpaperStudio({
                   <span className="text-[#68737D]" aria-hidden="true">→</span>
                   <ImageProvenanceBadge kind={restorationProvenance} />
                   <span className="text-[10px] text-[#68737D]">Vector plates are local derivatives, not camera photographs.</span>
+                  <span className="w-full text-[9px] font-mono text-[#68737D]">
+                    Parent: {sourceProvenance === 'source-export' ? 'preloaded-photos-export' : 'uploaded-source'}
+                    {originalSha256 ? ' · source SHA-256 ' + originalSha256.slice(0, 12) + '…' : ''}
+                    {restoredSha256 ? ' · output SHA-256 ' + restoredSha256.slice(0, 12) + '…' : ''}
+                  </span>
                 </div>
                 <ArtworkBeforeAfterComparator
                 artworkTitle={artworkTitle}
