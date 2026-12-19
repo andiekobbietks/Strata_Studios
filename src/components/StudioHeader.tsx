@@ -6,6 +6,7 @@ import {
   FileText,
   Home,
   LayoutGrid,
+  ShieldCheck,
   Layers,
   Shirt,
 } from 'lucide-react';
@@ -232,7 +233,7 @@ export function StudioHeader({
         data-testid="mobile-bottom-nav"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E6E8] pb-safe"
       >
-        <div className="grid grid-cols-6 h-[60px]">
+        <div className="grid grid-cols-7 h-[60px]">
           {NAV_ITEMS.map(({ id, label, shortLabel, Icon }) => {
             const isActive =
               activeTab === id || (id === 'layers' && activeTab === 'text');
