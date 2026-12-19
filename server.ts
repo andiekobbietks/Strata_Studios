@@ -577,6 +577,103 @@ async function startServer() {
     }
   });
 
+  // 4. Optional Nano Banana 3 Archival Hand-Drawing Restoration (de-skew, shadow/icon removal)
+  app.post('/api/artwork/restore', async (req, res) => {
+    const client = createImageBetaClient();
+    if (!client) {
+      res.status(503).json({
+        code: 'API_KEY_MISSING',
+        error:
+          'No Gemini API key is configured on the server. Local offline paper cleanup & layered vectorization remains fully active; add a billing-enabled Gemini API key in Settings > Secrets to enable Studio AI Cleanup.',
+      });
+      return;
+    }
+
+    const { imageBase64, mimeType, aspectRatio, customNotes } = req.body ?? {};
+    if (typeof imageBase64 !== 'string' || !imageBase64.trim()) {
+      res.status(400).json({
+        code: 'INVALID_INPUT',
+        error: 'A source hand-drawing photo is required for AI restoration.',
+      });
+      return;
+    }
+
+    const cleanBase64 = stripDataUrlPrefix(imageBase64.trim());
+    // Cap decoded payload to ~14 MB (base64 length <= 19M chars)
+    if (cleanBase64.length > 19_000_000) {
+      res.status(413).json({
+        code: 'PAYLOAD_TOO_LARGE',
+        error: 'Uploaded artwork exceeds the 14 MB restoration limit. Resize or compress before uploading.',
+      });
+      return;
+    }
+
+    if (typeof mimeType === 'string' && !ALLOWED_IMAGE_MIMES.has(mimeType)) {
+      res.status(400).json({
+        code: 'UNSUPPORTED_MIME',
+        error: 'Only PNG, JPEG, or WebP artwork images are supported by Studio AI Cleanup.',
+      });
+      return;
+    }
+
+    const safeMime =
+      typeof mimeType === 'string' && ALLOWED_IMAGE_MIMES.has(mimeType) ? mimeType : 'image/jpeg';
+    const safeRatio =
+      typeof aspectRatio === 'string' && ALLOWED_ASPECT_RATIOS.has(aspectRatio)
+        ? aspectRatio
+        : '3:4';
+    const extraNote =
+      typeof customNotes === 'string' && customNotes.trim()
+        ? ` Additional artist instruction: ${customNotes.trim().slice(0, 240)}`
+        : '';
+
+    const restorePrompt =
+      'Perform archival museum copy-stand restoration on this hand-drawn artwork photo. Flatten and de-skew the paper completely straight-on from edge to edge, remove any camera shadows, uneven lighting, cropped fingers, dark borders, or UI playback icons while reconstructing the obscured strokes faithfully. Preserve 100% of the artist’s original hand-drawn composition, figures, line weight, and true-to-life marker/ink pigments on clean archival paper.' +
+      extraNote;
+
+    try {
+      const interaction = await client.interactions.create({
+        model: 'gemini-nano-banana-3',
+        input: [
+          {
+            type: 'image',
+            data: cleanBase64,
+            mime_type: safeMime,
+          },
+          {
+            type: 'text',
+            text: restorePrompt,
+          },
+        ],
+        response_format: {
+          type: 'image',
+          mime_type: 'image/jpeg',
+          aspect_ratio: safeRatio,
+        } as Record<string, unknown>,
+        store: false,
+      });
+
+      const out = interaction.output_image;
+      if (!out?.data) {
+        res.status(502).json({
+          code: 'EMPTY_RESTORE_OUTPUT',
+          error: 'Studio AI Cleanup did not return a restored image. Your local cleaned & layered vector edition remains ready.',
+        });
+        return;
+      }
+
+      const outMime = out.mime_type || 'image/jpeg';
+      res.json({
+        dataUrl: `data:${outMime};base64,${out.data}`,
+        mimeType: outMime,
+        model: 'gemini-nano-banana-3',
+      });
+    } catch (err) {
+      const mapped = classifyGeminiError(err);
+      res.status(mapped.status).json({ code: mapped.code, error: mapped.message });
+    }
+  });
+
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));

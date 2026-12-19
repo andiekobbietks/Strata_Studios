@@ -1,19 +1,32 @@
 import {
   BookOpen,
+  Command,
+  Compass,
   Download,
   FileText,
+  Home,
   LayoutGrid,
   Layers,
   Shirt,
 } from 'lucide-react';
 import { StudioTooltip } from './StudioTooltip';
 
-export type WorkspaceTab = 'hub' | 'layers' | 'mockups' | 'brandkit' | 'sheets' | 'text';
+export type WorkspaceTab =
+  | 'hub'
+  | 'interiors'
+  | 'layers'
+  | 'mockups'
+  | 'brandkit'
+  | 'sheets'
+  | 'text';
 
 interface StudioHeaderProps {
   activeTab: WorkspaceTab;
   onSelectTab: (tab: WorkspaceTab) => void;
   onExportSvg: () => void;
+  onOpenGuide?: () => void;
+  onOpenAbout?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 const NAV_ITEMS: Array<{
@@ -27,35 +40,42 @@ const NAV_ITEMS: Array<{
     id: 'hub',
     label: 'Hub',
     shortLabel: 'Hub',
-    hint: 'Canva-style AI decomposer & 14 HD mockup templates',
+    hint: 'AI logo decomposer, personal showcases & 20 HD mockup templates',
     Icon: LayoutGrid,
+  },
+  {
+    id: 'interiors',
+    label: 'Interiors',
+    shortLabel: 'Interiors',
+    hint: 'Hand-drawing restoration, 5 UK rooms, wallpaper repeat builder, EXIF & IP PDFs',
+    Icon: Home,
   },
   {
     id: 'layers',
     label: 'Layers',
     shortLabel: 'Layers',
-    hint: 'Inspect & edit SVG layer groups & live text',
+    hint: 'Inspect & edit SVG layer groups, spot plates, live text & 9-edition gallery',
     Icon: Layers,
   },
   {
     id: 'mockups',
     label: 'Mockups',
     shortLabel: 'Mockups',
-    hint: 'Male & Female techwear, storefront, web & gear previews',
+    hint: 'Apparel, UK billboards, London Tube/Overground & storefront previews',
     Icon: Shirt,
   },
   {
     id: 'brandkit',
     label: 'Brand Kit',
-    shortLabel: 'Brand Kit',
-    hint: 'HEX/RGB/CMYK codes, UKIPO TM3, 4 black films & ZIP pack',
+    shortLabel: 'Kit',
+    hint: 'Interactive Pantone PMS/CMYK swatch chips, UKIPO TM3, 4 black films & ZIP pack',
     Icon: BookOpen,
   },
   {
     id: 'sheets',
     label: 'PDF Sheets',
-    shortLabel: 'Sheets',
-    hint: '9 production sheets, upload & AI layer tools',
+    shortLabel: 'PDFs',
+    hint: '9 production sheets, PDF vector extraction & AI layer tools',
     Icon: FileText,
   },
 ];
@@ -64,27 +84,48 @@ export function StudioHeader({
   activeTab,
   onSelectTab,
   onExportSvg,
+  onOpenGuide,
+  onOpenAbout,
+  onOpenShortcuts,
 }: StudioHeaderProps) {
   return (
     <>
       {/* Strict 3-zone sticky top bar (desktop + mobile) */}
-      <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E4E6E8] px-4 lg:px-6 flex items-center justify-between gap-4 lg:gap-8 shrink-0">
-        {/* Zone 1: Single-line brand title */}
-        <a
-          href="#artboard"
-          onClick={(e) => {
-            e.preventDefault();
-            onSelectTab('hub');
-          }}
-          className="font-display text-lg font-bold tracking-tight text-[#11181C] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C381D]"
-        >
-          Strata Studio
-        </a>
+      <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-[#E4E6E8] px-4 lg:px-6 flex items-center justify-between gap-3 lg:gap-6 shrink-0">
+        {/* Zone 1: Single-line brand title + Info trigger */}
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href="#artboard"
+            onClick={(e) => {
+              e.preventDefault();
+              onSelectTab('hub');
+            }}
+            className="font-display text-lg font-bold tracking-tight text-[#11181C] whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C381D]"
+          >
+            Strata Studio
+          </a>
+          <StudioTooltip
+            label="About Strata Studio & Brand Identity"
+            hint="Strategic vision, V01–V04 logo system & dual IP protection"
+            side="bottom"
+            align="start"
+          >
+            <button
+              type="button"
+              data-testid="open-about-strata-btn"
+              onClick={onOpenAbout}
+              aria-label="About Strata Studio and Brand Identity"
+              className="w-6 h-6 rounded-full bg-[#FAF9F6] hover:bg-[#ECEAE4] border border-[#D8DCE0] text-[#11181C] text-[11px] font-mono font-bold inline-flex items-center justify-center transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-[#1C381D]"
+            >
+              i
+            </button>
+          </StudioTooltip>
+        </div>
 
-        {/* Zone 2: Clean 5-link single-line navigation (desktop) */}
+        {/* Zone 2: Clean 6-link single-line navigation (desktop) */}
         <nav
           aria-label="Workspace sections"
-          className="hidden md:flex items-center gap-5 lg:gap-7"
+          className="hidden md:flex items-center gap-4 lg:gap-6"
         >
           {NAV_ITEMS.map((item) => {
             const isActive =
@@ -96,11 +137,17 @@ export function StudioHeader({
                   data-tour={
                     item.id === 'hub'
                       ? 'hub-nav'
-                      : item.id === 'mockups'
-                        ? 'mockup-nav'
-                        : item.id === 'brandkit'
-                          ? 'brandkit-nav'
-                          : undefined
+                      : item.id === 'interiors'
+                        ? 'interiors-nav'
+                        : item.id === 'layers'
+                          ? 'layers-nav'
+                          : item.id === 'mockups'
+                            ? 'mockup-nav'
+                            : item.id === 'brandkit'
+                              ? 'brandkit-nav'
+                              : item.id === 'sheets'
+                                ? 'sheets-nav'
+                                : undefined
                   }
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
@@ -123,8 +170,44 @@ export function StudioHeader({
           })}
         </nav>
 
-        {/* Zone 3: Single primary action (40px+ mobile touch target) */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Universal Guide Library + Primary Export Action */}
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenShortcuts && (
+            <StudioTooltip
+              label="Keyboard Shortcuts & Quick Presets"
+              hint="Press Shift+? or click for cheat sheet"
+              side="bottom"
+              align="end"
+            >
+              <button
+                type="button"
+                data-testid="open-keyboard-shortcuts-btn"
+                onClick={onOpenShortcuts}
+                aria-label="Open keyboard shortcuts cheat sheet"
+                className="strata-primary-btn inline-flex items-center justify-center w-10 h-10 text-[#11181C] bg-[#F7F6F2] hover:bg-[#ECEAE4] border border-[#D8DCE0] rounded-md transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C381D]"
+              >
+                <Command className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+              </button>
+            </StudioTooltip>
+          )}
+          {onOpenGuide && (
+            <StudioTooltip
+              label="Universal Tooltip Library & Guided Tours"
+              hint="Interactive guides for Everyday, Brand Builder & Pro Specialist levels"
+              side="bottom"
+              align="end"
+            >
+              <button
+                type="button"
+                data-testid="open-studio-guide-btn"
+                onClick={onOpenGuide}
+                className="strata-primary-btn inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 text-xs font-semibold text-[#11181C] bg-[#F7F6F2] hover:bg-[#ECEAE4] border border-[#D8DCE0] rounded-md whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C381D]"
+              >
+                <Compass className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                <span>Guide</span>
+              </button>
+            </StudioTooltip>
+          )}
           <StudioTooltip
             label="Export current layered SVG"
             hint="Downloads sanitized infinite-scale vector (.svg)"
@@ -134,7 +217,7 @@ export function StudioHeader({
             <button
               type="button"
               onClick={onExportSvg}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 md:px-4 py-2 text-xs font-semibold text-white bg-[#1C381D] hover:bg-[#152B16] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C381D]"
+              className="strata-primary-btn inline-flex items-center gap-1.5 min-h-[40px] px-3.5 md:px-4 py-2 text-xs font-semibold text-white bg-[#1C381D] hover:bg-[#152B16] rounded-md whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1C381D]"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Export SVG</span>
@@ -149,7 +232,7 @@ export function StudioHeader({
         data-testid="mobile-bottom-nav"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E6E8] pb-safe"
       >
-        <div className="grid grid-cols-5 h-[60px]">
+        <div className="grid grid-cols-6 h-[60px]">
           {NAV_ITEMS.map(({ id, label, shortLabel, Icon }) => {
             const isActive =
               activeTab === id || (id === 'layers' && activeTab === 'text');

@@ -72,6 +72,7 @@ interface TemplateMarketplaceHubProps {
     polarity: string;
   }) => void;
   onPublishActiveBrandToHub: (archetypeLabel: string, polarity: string, recommendedSceneId: MockupSceneId) => void;
+  onOpenInteriorsStudio?: () => void;
 }
 
 type FilterCategory = 'all' | MockupHubCategory | 'guest-uploads';
@@ -97,6 +98,7 @@ export function TemplateMarketplaceHub({
   onApplyMockupToActiveBrand,
   onCreateDecomposedBrand,
   onPublishActiveBrandToHub,
+  onOpenInteriorsStudio,
 }: TemplateMarketplaceHubProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -416,8 +418,20 @@ export function TemplateMarketplaceHub({
           {/* 1-Click AI-Origin Sample Triggers */}
           <div className="pt-3 border-t border-[#164A99]/60 flex flex-wrap items-center gap-2 text-xs">
             <span className="text-[#A2C0EB] text-[11px] font-medium">
-              Instant decomposition demos:
+              Instant studio showcases:
             </span>
+            {onOpenInteriorsStudio && (
+              <button
+                type="button"
+                data-testid="hub-open-interiors-btn"
+                onClick={onOpenInteriorsStudio}
+                className="min-h-[40px] md:min-h-0 px-3 py-1.5 text-[11px] font-semibold bg-white hover:bg-[#F7F6F2] border border-white text-[#18181B] rounded transition-colors inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                <span>Preloaded Drawing → Kids Wallpaper, Adult Paintings, EXIF & IP PDFs</span>
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               data-testid="hub-demo-sharon-png"

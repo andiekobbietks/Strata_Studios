@@ -146,11 +146,17 @@ export function PdfSheetsPanel({
             onChange={(e) => onAspectRatioChange(e.target.value)}
             className="flex-1 h-8 px-2 text-xs font-mono text-[#11181C] bg-[#F8F9FA] border border-[#D8DCE0] rounded-md focus:outline-none focus:border-[#11181C]"
           >
-            <option value="1:1">1:1 Square Mark</option>
-            <option value="3:4">3:4 Full Sheet</option>
-            <option value="4:3">4:3 Landscape Badge</option>
-            <option value="16:9">16:9 Billboard</option>
+            <option value="1:1">1:1 Square Feed / Post</option>
+            <option value="9:16">9:16 Story / Reels / TikTok</option>
+            <option value="16:9">16:9 Landscape / Video / OOH</option>
+            <option value="4:5">4:5 Portrait Feed</option>
+            <option value="3:4">3:4 Standard Print</option>
+            <option value="4:3">4:3 Classic Presentation</option>
           </select>
+        </div>
+        <div className="text-[10px] text-[#5A6570] flex items-center justify-between px-0.5">
+          <span>Preset shortcut: <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">1</kbd>-<kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">6</kbd></span>
+          <span>Undo <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">Ctrl+Z</kbd> · Redo <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">Ctrl+Y</kbd></span>
         </div>
 
         <div className="space-y-1.5 pt-0.5">

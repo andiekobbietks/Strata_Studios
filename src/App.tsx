@@ -123,12 +123,18 @@ import { BrandOnboardingWizardModal } from './components/BrandOnboardingWizardMo
 import { RestorePointModal } from './components/RestorePointModal';
 import { ClientPitchModal } from './components/ClientPitchModal';
 import { StudioGuideModal } from './components/StudioGuideModal';
+import { AboutStrataModal } from './components/AboutStrataModal';
+import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import {
   TemplateMarketplaceHub,
   type GuestHubSubmission,
 } from './components/TemplateMarketplaceHub';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  InteriorsWallpaperStudio,
+  type PendingInteriorsTourRequest,
+} from './components/InteriorsWallpaperStudio';
 import { Layers, SlidersHorizontal, X } from 'lucide-react';
 
 const GUEST_HUB_STORAGE_KEY = 'strata_studio_guest_hub_v1';
@@ -432,6 +438,10 @@ export default function App() {
   const [showRestoreModal, setShowRestoreModal] = useState(false);
   const [showClientPitch, setShowClientPitch] = useState(false);
   const [showStudioGuide, setShowStudioGuide] = useState(false);
+  const [showAboutStrata, setShowAboutStrata] = useState(false);
+  const [showKeyboardShortcutsModal, setShowKeyboardShortcutsModal] = useState(false);
+  const [pendingInteriorsTour, setPendingInteriorsTour] =
+    useState<PendingInteriorsTourRequest | null>(null);
 
   const nostalgiaExactRef = useRef<{ svg: string; pathCount: number; sourceName: string } | null>(
     null
@@ -715,14 +725,37 @@ export default function App() {
         } else {
           handleUndo();
         }
-      } else if (e.ctrlKey && e.key.toLowerCase() === 'y') {
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         handleRedo();
+      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '1') {
+          e.preventDefault();
+          setAspectRatio('1:1');
+        } else if (e.key === '2') {
+          e.preventDefault();
+          setAspectRatio('9:16');
+        } else if (e.key === '3') {
+          e.preventDefault();
+          setAspectRatio('16:9');
+        } else if (e.key === '4') {
+          e.preventDefault();
+          setAspectRatio('4:5');
+        } else if (e.key === '5') {
+          e.preventDefault();
+          setAspectRatio('3:4');
+        } else if (e.key === '6') {
+          e.preventDefault();
+          setAspectRatio('4:3');
+        } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+          e.preventDefault();
+          setShowKeyboardShortcutsModal((prev) => !prev);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo]);
+  }, [handleUndo, handleRedo, setAspectRatio]);
 
   // Switch active brand demo cleanly
   const handleSelectBrand = useCallback(
@@ -2465,6 +2498,9 @@ export default function App() {
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
         onExportSvg={handleExportSvg}
+        onOpenGuide={() => setShowStudioGuide(true)}
+        onOpenAbout={() => setShowAboutStrata(true)}
+        onOpenShortcuts={() => setShowKeyboardShortcutsModal(true)}
       />
 
       {/* Read-Only Shared Client Review Banner (#review=) or Invalid Token Guard */}
@@ -2512,7 +2548,7 @@ export default function App() {
       )}
 
       {/* Mobile-First In-Flow Drawer Trigger Strip (non-sticky so fixed chrome stays <=15%) */}
-      {activeTab !== 'hub' && (
+      {activeTab !== 'hub' && activeTab !== 'interiors' && (
         <div
           aria-label="Mobile workspace panels"
           className="lg:hidden bg-white border-b border-[#E4E6E8] px-3 py-1.5 flex items-center gap-2 shrink-0"
@@ -2541,8 +2577,8 @@ export default function App() {
       )}
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        {/* Desktop Left Navigation / Tool Panel (hidden in full-width Canva-style Template Hub & collapsed to bottom sheet on mobile) */}
-        {activeTab !== 'hub' && (
+        {/* Desktop Left Navigation / Tool Panel (hidden in full-width Hub & Interiors Studio) */}
+        {activeTab !== 'hub' && activeTab !== 'interiors' && (
           <aside
             aria-label="Workspace tools"
             className="hidden lg:flex w-[292px] xl:w-[310px] bg-white border-r border-[#E4E6E8] flex-col shrink-0 overflow-hidden"
@@ -2562,6 +2598,17 @@ export default function App() {
             onApplyMockupToActiveBrand={handleApplyMockupToActiveBrand}
             onCreateDecomposedBrand={handleCreateDecomposedBrandFromHub}
             onPublishActiveBrandToHub={handlePublishActiveBrandToHub}
+            onOpenInteriorsStudio={() => handleSelectTab('interiors')}
+          />
+        ) : activeTab === 'interiors' ? (
+          <InteriorsWallpaperStudio
+            onOpenTm3Pack={() => {
+              setBrandKitSubView('tm3-preflight');
+              handleSelectTab('brandkit');
+            }}
+            onCompleteMilestone={markChecklistMilestone}
+            pendingTour={pendingInteriorsTour}
+            onClearPendingTour={() => setPendingInteriorsTour(null)}
           />
         ) : activeTab === 'mockups' ? (
           <MockupViewport
@@ -2858,6 +2905,25 @@ export default function App() {
             onCompleteMilestone: markChecklistMilestone,
           });
         }}
+        onLaunchInteriorsWizard={(mode) => {
+          handleSelectTab('interiors');
+          setPendingInteriorsTour({ kind: 'interiors', mode, nonce: Date.now() });
+        }}
+        onLaunchIpSequenceTour={(mode) => {
+          handleSelectTab('interiors');
+          setPendingInteriorsTour({ kind: 'ip', mode, nonce: Date.now() });
+        }}
+      />
+
+      <AboutStrataModal
+        open={showAboutStrata}
+        onClose={() => setShowAboutStrata(false)}
+        onOpenGuide={() => setShowStudioGuide(true)}
+      />
+
+      <KeyboardShortcutsModal
+        open={showKeyboardShortcutsModal}
+        onClose={() => setShowKeyboardShortcutsModal(false)}
       />
 
       <OfflineIndicator />

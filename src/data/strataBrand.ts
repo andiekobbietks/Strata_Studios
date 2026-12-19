@@ -10,6 +10,12 @@ import type { MockupSceneDef, TshirtShadeOption } from './mockupScenes';
 import type { BackdropSwatchMeta, SpotPlateUiMeta } from './brandProfiles';
 import type { BrandColorSpec, SeparationFilmDef } from '../utils/productionPackExporter';
 
+export const STRATA_BRAND = {
+  name: 'Strata Studio',
+  subtitle: 'Editable Vector Layer & Brand Production Workbench',
+  version: '2.4.0',
+};
+
 export const STRATA_UKIPO_PDF_URL =
   '/assets/strata/Strata_Studio_Design_Rights_and_UKIPO_Pack.pdf';
 

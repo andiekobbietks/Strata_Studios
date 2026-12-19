@@ -6,6 +6,12 @@
 import { driver, type DriveStep } from 'driver.js';
 import type { WorkspaceTab } from '../components/StudioHeader';
 import type { UkOohAudienceMode } from '../data/ukOohGuide';
+import {
+  PERSONAL_TOOLTIP_LIBRARY,
+  SOCIETAL_USER_LEVELS,
+  type PersonalTooltipEntry,
+  type SocietalUserLevel,
+} from '../data/societalTooltipLibrary';
 
 export interface TourCallbacks {
   onSelectTab: (tab: WorkspaceTab) => void;
@@ -23,10 +29,24 @@ export interface OnboardingChecklistItem {
 export const ONBOARDING_CHECKLIST_ITEMS: OnboardingChecklistItem[] = [
   {
     id: 'switch-brand',
-    title: 'Explore Exemplars (AKTOps, Nostalgia, Sharon) or Hub',
-    description: 'Switch between ANDIEKOBBIETECH (Male & Female techwear), Nostalgia D’Italia, Sharon Kostini, or open the Canva-style Hub.',
+    title: 'Explore Exemplars (AKTOps, Nostalgia, Sharon, Strata) & Hub',
+    description: 'Switch between ANDIEKOBBIETECH, Nostalgia D’Italia, Sharon Kostini, Strata Studio V01–V04, or the Hub.',
     targetSelector: '[data-tour="brand-switcher"]',
     tab: 'layers',
+  },
+  {
+    id: 'interiors-wallpaper',
+    title: 'Stage Hand Drawing across 5 UK Rooms (Wallpaper & Paintings)',
+    description: 'Preview the preloaded drawing in Nursery, Kids Bedroom, Café, Playgroup & Adult Living Room with roll math.',
+    targetSelector: '[data-tour="interiors-room-picker"]',
+    tab: 'interiors',
+  },
+  {
+    id: 'forensic-exif-audit',
+    title: 'Inspect Adobe-Style EXIF, iPhone Origin & 10-Channel Readiness',
+    description: 'Check SHA-256 fingerprint, GPS privacy strip, and Vogue / Super Bowl / Billboard resolution parity.',
+    targetSelector: '[data-tour="forensic-exif-panel"]',
+    tab: 'interiors',
   },
   {
     id: 'drag-layers',
@@ -44,22 +64,22 @@ export const ONBOARDING_CHECKLIST_ITEMS: OnboardingChecklistItem[] = [
   },
   {
     id: 'mockup-drag',
-    title: 'Drag & Zoom Artwork Directly on Mockups',
-    description: 'Position logos live on garments, totes, signage, or test Sharon’s interactive Creative Plug replica.',
+    title: 'Drag & Zoom Artwork on Apparel & UK Billboards',
+    description: 'Position logos live on garments, London Tube 16-Sheet, Overground, 48-Sheet & Bus mockups.',
     targetSelector: '[data-tour="mockup-nav"]',
     tab: 'mockups',
   },
   {
     id: 'ukipo-preflight',
-    title: 'Configure UKIPO TM3 Filing, Preflight & Footnotes',
-    description: 'Set Nice Classes, inspect WCAG/CMYK preflight checks, and read cited UKIPO rules with superscripts.',
+    title: 'Hover Pantone/CMYK Swatches & Configure UKIPO TM3 Filing',
+    description: 'Inspect Pantone PMS Coated chips, set Nice Classes, and read cited UKIPO rules with superscripts.',
     targetSelector: '[data-tour="brandkit-nav"]',
     tab: 'brandkit',
   },
   {
     id: 'live-ukipo-pdf',
-    title: 'Generate a Live 9-Sheet UKIPO Vector PDF',
-    description: 'Compile your live edits and TM3 metadata into a zero-raster 9-sheet A4 filing PDF.',
+    title: 'Export UKIPO DF2A, Wallpaper Spec or 9-Sheet TM3 PDF',
+    description: 'Compile live vector edits or hand-drawn provenance proofs into archival filing PDFs.',
     targetSelector: '[data-tour="live-pdf-btn"]',
     tab: 'layers',
   },
@@ -461,3 +481,702 @@ export async function startUkOohTour(
 
   tourDriver.drive();
 }
+
+export interface ExpandableTourStepSpec {
+  id: string;
+  element?: string;
+  subTab?: 'interiors' | 'artwork' | 'forensics' | 'ip-pdfs';
+  title: string;
+  description: string;
+  expandLabel: string;
+  useCases: string[];
+  sequenceTip: string;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  align?: 'start' | 'center' | 'end';
+}
+
+/**
+ * Pure step builder for the Interiors, Seamless Wallpaper & Framed Painting Guided Wizard.
+ * Every step includes an expandable "Why this matters & real-world use cases" drawer
+ * plus plain-English (teen) vs. Pro Agency depth adaptation.
+ */
+export function buildInteriorsWizardSteps(
+  mode: 'teen' | 'pro'
+): ExpandableTourStepSpec[] {
+  const isTeen = mode === 'teen';
+  return [
+    {
+      id: 'wiz-welcome',
+      subTab: 'interiors',
+      title: isTeen
+        ? 'Welcome: Turn Any Drawing into Wallpaper & Paintings'
+        : 'Interiors, Wallpaper Repeat & Fine-Art Staging Wizard',
+      description: isTeen
+        ? 'No experience needed! This 6-step guided tour walks you through turning your attached hand drawing into nursery wallpaper, kids café murals, and framed paintings for funky adult homes—with Skip available anytime.'
+        : 'Guided end-to-end staging workflow covering 5 calibrated UK interior environments, mathematical repeat tiling, BS EN 15102 roll estimation, and EXIF campaign auditing.',
+      expandLabel: 'Why follow this exact sequence & real-world use cases',
+      useCases: [
+        'Pitching a nursery school chain or family café owner with realistic room visuals before paying for print samples.',
+        'Turning a single marker sketch into BOTH £75/roll kids wallpaper and £450+ framed statement paintings for adults.',
+        'Checking if an iPhone photo is sharp enough for Vogue editorial print or Super Bowl 4K LED screens.',
+      ],
+      sequenceTip: 'Best order: Pick Room -> Test Repeat/Frame -> Verify Before/After & EXIF -> Export IP PDFs.',
+      align: 'center',
+    },
+    {
+      id: 'wiz-rooms',
+      element: '[data-tour="interiors-room-picker"]',
+      subTab: 'interiors',
+      title: isTeen
+        ? '1. Pick Any of the 5 Real Rooms'
+        : '1. Five Calibrated UK Interior Environments',
+      description: isTeen
+        ? 'Tap Nursery School, Kids Bedroom, Kids Restaurant, Playgroup, or Adult Funky Living Room. Each room automatically adjusts wall width and switches between wallpaper and framed painting mode.'
+        : 'Each environment maps calibrated perspective wall planes and default physical dimensions (3.8–6.2 m width) aligned to UK residential and contract hospitality standards.',
+      expandLabel: 'Use cases for each room type',
+      useCases: [
+        'Nursery School & Playgroup: Pitch early-years directors with Euroclass B-s1,d0 fire-safe wipeable mural concepts.',
+        'Kids Bedroom: Sell direct-to-consumer 53 cm × 10 m paste-the-wall rolls on your website or Etsy/Shopify.',
+        'Adult Funky Living Room: Present the exact same artwork framed above a velvet sofa to interior stylists & collectors.',
+      ],
+      sequenceTip: 'Try tapping "Adult Living Room" next to see the artwork switch automatically into a gallery painting.',
+      side: 'bottom',
+      align: 'start',
+    },
+    {
+      id: 'wiz-modality',
+      element: '[data-tour="interiors-modality-bar"]',
+      subTab: 'interiors',
+      title: isTeen
+        ? '2. Flip Between Wallpaper, Painting & Marker vs. Flat Vector'
+        : '2. Modality Switch & Optical Finish Selection',
+      description: isTeen
+        ? 'Use Seamless Wallpaper for full walls or Framed Fine-Art Painting for gallery prints. You can also choose Authentic Marker (keeps real paper & marker texture) or Flat Vector (crisp graphic print finish).'
+        : 'Toggle seamlessly between full-wall multiply-blended repeat wallpaper and four architectural frame profiles, sourcing either the restored archival raster or separated Bezier vector edition.',
+      expandLabel: 'When to use Authentic Marker vs. Flat Vector',
+      useCases: [
+        'Authentic Marker Finish: Ideal for fine-art giclée prints, collector canvases, and tactile children’s book illustrations.',
+        'Flat Vector Finish: Essential for rotary screenprint textiles, Pantone spot-colour wallpaper mills, and giant 48-sheet billboards.',
+      ],
+      sequenceTip: 'Compare both finishes inside the same room before sending proofs to a client.',
+      side: 'bottom',
+      align: 'start',
+    },
+    {
+      id: 'wiz-repeat',
+      element: '[data-tour="wallpaper-repeat-builder"]',
+      subTab: 'interiors',
+      title: isTeen
+        ? '3. Build Zero-Seam Wallpaper Repeats'
+        : '3. Mathematical Repeat Builder & Seam Verification',
+      description: isTeen
+        ? 'Half-Drop shifts every second strip halfway down so patterns look natural and flowing. Mirror flips edges like a kaleidoscope so there are zero hard lines! Slide the pattern height to scale the characters up or down.'
+        : 'Configure Full-Drop, Half-Drop (50% vertical offset), Half-Brick (50% horizontal offset), or 2×2 Mirror symmetry tiles with live seam-grid inspection and 1400px+ seamless PNG export.',
+      expandLabel: 'Which repeat mode should you choose?',
+      useCases: [
+        'Mirror Seamless: Fastest way to turn an edge-to-edge hand drawing into a completely invisible repeat with zero border lines.',
+        'Half-Drop Repeat: The British designer gold standard for nurseries & boutique hotels—hides horizontal striping across wide walls.',
+        'Full-Drop Grid: Uses the least roll wastage when clients have a tight room budget.',
+      ],
+      sequenceTip: 'Turn on "Seam Grid ON" to inspect exact tile boundaries before exporting your seamless PNG.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'wiz-rolls',
+      element: '[data-tour="uk-roll-calculator"]',
+      subTab: 'interiors',
+      title: isTeen
+        ? '4. Instant UK Wallpaper Roll Calculator'
+        : '4. UK/EU 53 cm × 10.05 m Roll Yield & Compliance',
+      description: isTeen
+        ? 'Type any wall width and height in metres—Strata calculates exact vertical drops, pattern-match spare length, and how many 53 cm UK rolls to order (plus a 10% safety buffer).'
+        : 'Computes drops required, effective matched drop height including half-drop offset wastage, drops per 10.05 m roll, and BS EN 15102 fire/washability guidance for nurseries and hospitality.',
+      expandLabel: 'Why UK decorators & nurseries ask for this math',
+      useCases: [
+        'Preventing mid-install roll shortages (different print batches can shift colour slightly—always order matched batch rolls together).',
+        'Quoting commercial café or nursery fit-outs accurately on the spot during a client meeting.',
+      ],
+      sequenceTip: 'Switch Roll Width to 70 cm (Contract) when quoting heavy-duty restaurant or playgroup vinyl.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'wiz-exif',
+      element: '[data-tour="forensic-exif-panel"]',
+      subTab: 'interiors',
+      title: isTeen
+        ? '5. Adobe-Style Forensic EXIF & Global Campaign Checker'
+        : '5. Forensic Metadata, EXIF Origin & 10-Channel Campaign Audit',
+      description: isTeen
+        ? 'This right-hand panel inspects your original file like Adobe Bridge—detecting iPhone origin, checking GPS privacy, and telling you if your art is ready for Vogue print, Super Bowl 4K TV, billboards, or wallpaper.'
+        : 'Parses raw JPEG/PNG/WebP/PDF binary headers, computes a deterministic SHA-256 fingerprint, flags GPS exposure, and benchmarks raw raster vs. layered vector readiness across 10 commercial channels.',
+      expandLabel: 'How marketing & fashion teams use this panel',
+      useCases: [
+        'Proving your raw phone photo has been upgraded from ~10–20% commercial readiness to 100% vector-solved readiness across Vogue, 4K broadcast, and OOH.',
+        'Catching embedded GPS home coordinates in camera uploads before emailing files to external mills or PR agencies.',
+      ],
+      sequenceTip: 'Next, launch the "IP Sequence Tour" to lock legal proof and download your DF2A & Wallpaper Spec PDFs.',
+      side: 'left',
+      align: 'start',
+    },
+  ];
+}
+
+/**
+ * Pure step builder for the IP Protection & Filing Sequence Walkthrough.
+ * Zero assumed legal knowledge; teaches exact protection order with expandable use cases & Skip.
+ */
+export function buildIpProtectionSequenceSteps(
+  mode: 'teen' | 'pro'
+): ExpandableTourStepSpec[] {
+  const isTeen = mode === 'teen';
+  return [
+    {
+      id: 'ip-seq-intro',
+      subTab: 'artwork',
+      title: isTeen
+        ? 'IP Protection Made Simple: Exact 5-Step Order'
+        : 'End-to-End Intellectual Property Filing & Audit Sequence',
+      description: isTeen
+        ? 'Never post your new drawing or wallpaper on Instagram before locking proof! Follow these 5 short steps in order—every step has an expandable real-world guide and you can Skip anytime.'
+        : 'Structured provenance and registration sequence combining UK CDPA 1988 copyright timestamping, UKIPO Form DF2A Registered Design filing, BS EN 15102 mill handoff, and UKIPO TM3 brand protection.',
+      expandLabel: 'Why the exact sequence matters legally',
+      useCases: [
+        'UK Copyright starts the second you draw it, but winning a copycat dispute requires timestamped proof linking your raw original capture to the finished commercial wallpaper.',
+        'UKIPO Registered Design (DF2A) gives a 12-month grace period after public launch—filing early stops high-street retailers from cloning your pattern.',
+      ],
+      sequenceTip: 'Sequence: (1) Lock Original SHA-256 -> (2) Clean & Vectorize -> (3) DF2A Audit PDF -> (4) Wallpaper Tech Spec -> (5) TM3 Trademark.',
+      align: 'center',
+    },
+    {
+      id: 'ip-seq-before-after',
+      element: '[data-tour="artwork-mode-bar"]',
+      subTab: 'artwork',
+      title: isTeen
+        ? 'Step 1: Keep Your Raw Photo Alongside Your Cleaned Master'
+        : 'Step 1: Immutable Before / After Chain-of-Custody',
+      description: isTeen
+        ? 'Never delete the messy original phone photo! Strata keeps your exact Before photo (even with the tilt and play icon) right next to the Restored Master and Flat Vector so anyone can verify you created it by hand.'
+        : 'Preserves the unaltered source binary alongside the restored authentic master and separated vector plates to establish continuous authorial lineage for IP examiners and licensing counsel.',
+      expandLabel: 'Real-world proof scenarios',
+      useCases: [
+        'Marketplace takedowns (Etsy/Amazon/Instagram): Showing the original phone capture + SHA-256 hash wins counterfeit reports fast.',
+        'Gallery & publisher provenance: Buyers pay a premium for verified hand-drawn origin rather than generic stock graphics.',
+      ],
+      sequenceTip: 'Drag the Before/After divider to verify every hand-drawn figure remained faithful before exporting PDFs.',
+      side: 'bottom',
+      align: 'start',
+    },
+    {
+      id: 'ip-seq-plates',
+      element: '[data-tour="artwork-vector-plates"]',
+      subTab: 'artwork',
+      title: isTeen
+        ? 'Step 2: Lock Separate Color Plates & Pantone Codes'
+        : 'Step 2: Multi-Plate Spot Separation & Pantone PMS Schedule',
+      description: isTeen
+        ? 'Strata splits your marker colors into separate clickable layers and matches every color to official Pantone and CMYK printer codes so factories print your exact shades every time.'
+        : 'Deterministic K-means Bezier separation creates toggleable color plates with CIE76 Pantone PMS Coated and FOGRA39 CMYK values—ready for screenprint, textile yardage, and wallpaper mills.',
+      expandLabel: 'Commercial licensing utility',
+      useCases: [
+        'Licensing one drawing across 3 colorways (e.g. Pastel Nursery, Primary Playgroup, Monochrome Adult Loft) simply by recolouring plates.',
+        'Preventing colour drift when printing matching wallpaper, cushions, and tote bags at different UK suppliers.',
+      ],
+      sequenceTip: 'Hover any color square to inspect exact CMYK percentages and Pantone PMS Coated matches.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'ip-seq-df2a',
+      element: '[data-tour="ip-card-df2a"]',
+      subTab: 'ip-pdfs',
+      title: isTeen
+        ? 'Step 3: Download Your UKIPO DF2A & Copyright Proof PDF'
+        : 'Step 3: UKIPO Form DF2A Registered Design & Copyright Dossier',
+      description: isTeen
+        ? 'Enter your name and artwork title above, then click Download DF2A & Audit PDF. It builds a 3-page legal pack with your Before/After photos, digital fingerprint (SHA-256), and exact UKIPO filing checklist.'
+        : 'Compiles a 3-sheet A4 dossier containing cryptographic SHA-256 digests, iOS/EXIF acquisition forensics, Locarno Class 05-06 (Wallpapers) & 32-00 guidance, embedded visual proof plates, and 10-channel campaign specs.',
+      expandLabel: 'How to use this PDF in practice',
+      useCases: [
+        'Upload the clean representation plates directly when submitting UKIPO Form DF2A (£50 online fee for 1 design, or £70 for up to 10 designs).',
+        'Attach to NDA / licensing pitch emails sent to wallpaper brands, nurseries, or art agents so ownership is documented upfront.',
+      ],
+      sequenceTip: 'Store this PDF alongside your original Phone Photo in cloud backup immediately.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'ip-seq-wallpaper-pdf',
+      element: '[data-tour="ip-card-wallpaper-spec"]',
+      subTab: 'ip-pdfs',
+      title: isTeen
+        ? 'Step 4: Send the Wallpaper Factory Tech Spec PDF'
+        : 'Step 4: BS EN 15102 Mill & Nursery Technical Specification PDF',
+      description: isTeen
+        ? 'When a nursery school, restaurant, or print mill asks for technical specs, download this 2-page PDF—it lists repeat size, roll count, Pantone colors, and UK fire/washability safety rules.'
+        : 'Exports a 2-sheet factory-ready production document with embedded 2×2 repeat tile proof, UK 53 cm roll math, Pantone/CMYK colorway chips, Euroclass B-s1,d0 fire classification, and VOC A+ ink requirements.',
+      expandLabel: 'Why commercial buyers love this sheet',
+      useCases: [
+        'UK nurseries and kids cafés legally require Euroclass B-s1,d0 fire-rated, wipeable wallcoverings—showing you already know BS EN 15102 builds instant buyer trust.',
+        'Eliminates costly back-and-forth emails with UK digital wallpaper printers.',
+      ],
+      sequenceTip: 'Pair this PDF with the Seamless Tile PNG and Layered SVG when requesting mill strike-off samples.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'ip-seq-tm3',
+      element: '[data-tour="ip-card-tm3"]',
+      subTab: 'ip-pdfs',
+      title: isTeen
+        ? 'Step 5: Protect Your Studio Brand Name with UKIPO TM3'
+        : 'Step 5: UKIPO TM3 Trademark 9-Sheet Pack Integration',
+      description: isTeen
+        ? 'DF2A protects the drawing & wallpaper look; TM3 protects your brand name and logo! Click here anytime to open Strata’s 9-sheet UKIPO TM3 Trademark Pack in Classes 27 (Wallpapers) and 16 (Art Prints).'
+        : 'Completes the dual-layer IP moat: Registered Design (DF2A) protects surface aesthetics while Registered Trademark (TM3) protects brand identifiers across Nice Classes 16, 25, 27, 35, and 42.',
+      expandLabel: 'Complete IP strategy summary',
+      useCases: [
+        'Building a sellable licensing brand (e.g., selling patterned wallpaper collections, framed prints, and kids apparel under one registered house mark).',
+        'Unlocking Amazon Brand Registry and wholesale retail contracts that require proof of registered IP.',
+      ],
+      sequenceTip: 'You are ready! Download your PDFs or jump back to Interiors to stage more rooms.',
+      side: 'top',
+      align: 'start',
+    },
+  ];
+}
+
+/**
+ * Shared Driver.js launcher that mounts an accessible expandable `<details>` use-case
+ * drawer AND a Skip Tour button safely via DOM nodes inside `onPopoverRender`.
+ */
+function runExpandableDriverTour(
+  stepSpecs: ExpandableTourStepSpec[],
+  options: {
+    doneBtnText: string;
+    onSelectSubTab?: (tab: 'interiors' | 'artwork' | 'forensics' | 'ip-pdfs') => void;
+  }
+): void {
+  let activeDriver: ReturnType<typeof driver> | null = null;
+
+  const steps: DriveStep[] = stepSpecs.map((spec) => ({
+    element: spec.element,
+    popover: {
+      title: spec.title,
+      description: spec.description,
+      side: spec.side ?? 'bottom',
+      align: spec.align ?? 'start',
+    },
+  }));
+
+  const navigateWithSubTab = async (targetIdx: number) => {
+    if (!activeDriver) return;
+    if (targetIdx < 0 || targetIdx >= stepSpecs.length) {
+      activeDriver.destroy();
+      return;
+    }
+    const targetSpec = stepSpecs[targetIdx];
+    if (targetSpec.subTab && options.onSelectSubTab) {
+      options.onSelectSubTab(targetSpec.subTab);
+      if (targetSpec.element) {
+        await waitForElement(targetSpec.element, 750);
+      }
+    }
+    activeDriver.moveTo(targetIdx);
+  };
+
+  activeDriver = driver({
+    showProgress: true,
+    progressText: 'Step {{current}} of {{total}}',
+    animate: true,
+    allowClose: true,
+    overlayOpacity: 0.48,
+    stagePadding: 8,
+    stageRadius: 8,
+    nextBtnText: 'Next →',
+    prevBtnText: '← Back',
+    doneBtnText: options.doneBtnText,
+    popoverClass: 'strata-driver-popover strata-driver-expandable',
+    steps,
+    onNextClick: (_el, _step, state) => {
+      const idx = state.state.activeIndex ?? 0;
+      if (idx >= stepSpecs.length - 1) {
+        activeDriver?.destroy();
+      } else {
+        void navigateWithSubTab(idx + 1);
+      }
+    },
+    onPrevClick: (_el, _step, state) => {
+      const idx = state.state.activeIndex ?? 0;
+      if (idx > 0) {
+        void navigateWithSubTab(idx - 1);
+      }
+    },
+    onPopoverRender: (popover, { state }) => {
+      const idx = state.activeIndex ?? 0;
+      const spec = stepSpecs[idx];
+      if (!spec) return;
+
+      // Remove any previously injected expandable box or skip button
+      popover.wrapper
+        .querySelectorAll('.strata-driver-details, .strata-driver-skip-btn')
+        .forEach((node) => node.remove());
+
+      // Safely build expandable <details> accordion with pure DOM APIs (zero innerHTML injection)
+      const details = document.createElement('details');
+      details.className = 'strata-driver-details';
+      details.setAttribute('data-testid', `driver-expand-${spec.id}`);
+
+      const summary = document.createElement('summary');
+      summary.className = 'strata-driver-summary';
+      summary.textContent = `▸ ${spec.expandLabel}`;
+      details.addEventListener('toggle', () => {
+        summary.textContent = `${details.open ? '▾' : '▸'} ${spec.expandLabel}`;
+        activeDriver?.refresh();
+      });
+      details.appendChild(summary);
+
+      const body = document.createElement('div');
+      body.className = 'strata-driver-details-body';
+
+      const list = document.createElement('ul');
+      list.className = 'strata-driver-usecase-list';
+      for (const uc of spec.useCases) {
+        const li = document.createElement('li');
+        li.textContent = uc;
+        list.appendChild(li);
+      }
+      body.appendChild(list);
+
+      const seq = document.createElement('div');
+      seq.className = 'strata-driver-seq-tip';
+      seq.textContent = spec.sequenceTip;
+      body.appendChild(seq);
+
+      details.appendChild(body);
+      popover.description.insertAdjacentElement('afterend', details);
+
+      // Add explicit "Skip Tour" button inside footer controls
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.className = 'strata-driver-skip-btn';
+      skipBtn.setAttribute('data-testid', 'driver-skip-btn');
+      skipBtn.textContent = 'Skip Tour';
+      skipBtn.addEventListener('click', () => {
+        activeDriver?.destroy();
+      });
+      popover.footerButtons.prepend(skipBtn);
+    },
+  });
+
+  activeDriver.drive();
+}
+
+export async function startInteriorsWallpaperWizard(
+  mode: 'teen' | 'pro',
+  callbacks: { onSelectSubTab: (tab: 'interiors' | 'artwork' | 'forensics' | 'ip-pdfs') => void }
+): Promise<void> {
+  callbacks.onSelectSubTab('interiors');
+  await waitForElement('[data-tour="interiors-room-picker"]', 700);
+  const specs = buildInteriorsWizardSteps(mode);
+  runExpandableDriverTour(specs, {
+    doneBtnText: mode === 'teen' ? 'Start Creating!' : 'Finish Wizard',
+    onSelectSubTab: callbacks.onSelectSubTab,
+  });
+}
+
+export async function startIpProtectionSequenceTour(
+  mode: 'teen' | 'pro',
+  callbacks: { onSelectSubTab: (tab: 'interiors' | 'artwork' | 'forensics' | 'ip-pdfs') => void }
+): Promise<void> {
+  callbacks.onSelectSubTab('artwork');
+  await waitForElement('[data-tour="artwork-mode-bar"]', 700);
+  const specs = buildIpProtectionSequenceSteps(mode);
+  runExpandableDriverTour(specs, {
+    doneBtnText: mode === 'teen' ? 'Ready to Protect IP!' : 'Complete IP Sequence',
+    onSelectSubTab: callbacks.onSelectSubTab,
+  });
+}
+
+export interface SocietalTourStepSpec extends ExpandableTourStepSpec {
+  tab: WorkspaceTab;
+}
+
+/**
+ * Pure step builder for the Universal 3-Level Societal Studio Tour.
+ * Adapts every step across Everyday/Starter, Brand Builder/Business, and Pro Specialist
+ * while walking across Hub, Interiors/Wallpaper/EXIF/IP, Layers, Mockups/UK OOH, Brand Kit & PDFs.
+ */
+export function buildSocietalStudioTourSteps(
+  level: SocietalUserLevel
+): SocietalTourStepSpec[] {
+  const levelMeta =
+    SOCIETAL_USER_LEVELS.find((l) => l.id === level) ?? SOCIETAL_USER_LEVELS[0];
+
+  const welcomeByLevel: Record<SocietalUserLevel, { title: string; description: string }> = {
+    everyday: {
+      title: `Welcome to Strata Studio (${levelMeta.label})`,
+      description:
+        'Everything here is explained in friendly plain English! In 7 quick steps you will see how to turn drawings or logos into bedroom wallpaper, London Tube posters, gallery paintings, and legal proof PDFs—with Skip available anytime.',
+    },
+    builder: {
+      title: `Strata Studio Guided Tour (${levelMeta.label})`,
+      description:
+        'Walk through the full commercial workflow: AI/hand-drawing vectorization, 5 UK interior room scenes + roll math, 20 HD apparel & billboard mockups, Pantone/CMYK Brand Kits, and UKIPO DF2A/TM3 PDFs.',
+    },
+    specialist: {
+      title: `Strata Studio Technical Architecture Tour (${levelMeta.label})`,
+      description:
+        'Inspect end-to-end production pipelines: cubic Bezier plate separation, binary EXIF/PDF forensics + SHA-256 provenance, BS EN 15102 repeat staging, ISO Coated v2 Pantone/CMYK preflight, and open `.strata` containers.',
+    },
+  };
+
+  const featuredIds = [
+    'hub-marketplace',
+    'interiors-5-rooms-wallpaper',
+    'forensic-exif-campaign',
+    'vector-layers-stack',
+    'uk-ooh-billboards',
+    'pantone-cmyk-brandkit',
+    'strata-restore-points-pwa',
+  ];
+
+  const mappedSteps: SocietalTourStepSpec[] = featuredIds
+    .map((id) => PERSONAL_TOOLTIP_LIBRARY.find((entry) => entry.id === id))
+    .filter((entry): entry is PersonalTooltipEntry => Boolean(entry))
+    .map((entry, idx) => {
+      const copy = entry.byLevel[level];
+      return {
+        id: `soc-${entry.id}`,
+        tab: entry.tab,
+        element: entry.targetSelector,
+        title: `${idx + 1}. ${entry.title}`,
+        description: `${copy.headline}. ${copy.explanation} Tip: ${copy.realWorldTip}`,
+        expandLabel: entry.expandLabel,
+        useCases: entry.useCases,
+        sequenceTip: entry.sequenceTip,
+        side: entry.tab === 'interiors' ? 'bottom' : 'bottom',
+        align: 'start',
+      };
+    });
+
+  return [
+    {
+      id: 'soc-welcome',
+      tab: 'hub',
+      title: welcomeByLevel[level].title,
+      description: welcomeByLevel[level].description,
+      expandLabel: 'Who this depth level is designed for',
+      useCases: [
+        `Audience profile: ${levelMeta.audienceTag}.`,
+        'You can switch between Everyday, Brand Builder, and Pro Specialist at any time inside the Guide Library.',
+        'Every step includes an expandable real-world guide and an explicit Skip Tour button.',
+      ],
+      sequenceTip:
+        'Recommended journey: Hub -> Interiors & Wallpaper -> EXIF & IP PDFs -> Layers -> UK Billboards -> Brand Kit.',
+      align: 'center',
+    },
+    ...mappedSteps,
+  ];
+}
+
+/**
+ * Launches the Universal 3-Level Societal Studio Tour across top-level tabs with
+ * safe DOM-built expandable `<details>` accordions and Skip Tour control.
+ */
+export async function startSocietalStudioTour(
+  level: SocietalUserLevel,
+  callbacks: TourCallbacks
+): Promise<void> {
+  const stepSpecs = buildSocietalStudioTourSteps(level);
+  let activeDriver: ReturnType<typeof driver> | null = null;
+
+  const navigateWithTab = async (targetIdx: number) => {
+    if (!activeDriver) return;
+    if (targetIdx < 0 || targetIdx >= stepSpecs.length) {
+      activeDriver.destroy();
+      return;
+    }
+    const targetSpec = stepSpecs[targetIdx];
+    callbacks.onSelectTab(targetSpec.tab);
+    if (targetSpec.element) {
+      await waitForElement(targetSpec.element, 800);
+    }
+    activeDriver.moveTo(targetIdx);
+  };
+
+  const steps: DriveStep[] = stepSpecs.map((spec) => ({
+    element: spec.element,
+    popover: {
+      title: spec.title,
+      description: spec.description,
+      side: spec.side ?? 'bottom',
+      align: spec.align ?? 'start',
+    },
+  }));
+
+  activeDriver = driver({
+    showProgress: true,
+    progressText: 'Step {{current}} of {{total}}',
+    animate: true,
+    allowClose: true,
+    overlayOpacity: 0.48,
+    stagePadding: 8,
+    stageRadius: 8,
+    nextBtnText: 'Next →',
+    prevBtnText: '← Back',
+    doneBtnText:
+      level === 'everyday'
+        ? 'Start Creating!'
+        : level === 'builder'
+          ? 'Finish Brand Tour'
+          : 'Complete Technical Tour',
+    popoverClass: 'strata-driver-popover strata-driver-expandable',
+    steps,
+    onNextClick: (_el, _step, state) => {
+      const idx = state.state.activeIndex ?? 0;
+      if (idx >= stepSpecs.length - 1) {
+        activeDriver?.destroy();
+      } else {
+        void navigateWithTab(idx + 1);
+      }
+    },
+    onPrevClick: (_el, _step, state) => {
+      const idx = state.state.activeIndex ?? 0;
+      if (idx > 0) {
+        void navigateWithTab(idx - 1);
+      }
+    },
+    onPopoverRender: (popover, { state }) => {
+      const idx = state.activeIndex ?? 0;
+      const spec = stepSpecs[idx];
+      if (!spec) return;
+
+      popover.wrapper
+        .querySelectorAll('.strata-driver-details, .strata-driver-skip-btn')
+        .forEach((node) => node.remove());
+
+      const details = document.createElement('details');
+      details.className = 'strata-driver-details';
+      details.setAttribute('data-testid', `driver-expand-${spec.id}`);
+
+      const summary = document.createElement('summary');
+      summary.className = 'strata-driver-summary';
+      summary.textContent = `▸ ${spec.expandLabel}`;
+      details.addEventListener('toggle', () => {
+        summary.textContent = `${details.open ? '▾' : '▸'} ${spec.expandLabel}`;
+        activeDriver?.refresh();
+      });
+      details.appendChild(summary);
+
+      const body = document.createElement('div');
+      body.className = 'strata-driver-details-body';
+
+      const list = document.createElement('ul');
+      list.className = 'strata-driver-usecase-list';
+      for (const uc of spec.useCases) {
+        const li = document.createElement('li');
+        li.textContent = uc;
+        list.appendChild(li);
+      }
+      body.appendChild(list);
+
+      const seq = document.createElement('div');
+      seq.className = 'strata-driver-seq-tip';
+      seq.textContent = spec.sequenceTip;
+      body.appendChild(seq);
+
+      details.appendChild(body);
+      popover.description.insertAdjacentElement('afterend', details);
+
+      const skipBtn = document.createElement('button');
+      skipBtn.type = 'button';
+      skipBtn.className = 'strata-driver-skip-btn';
+      skipBtn.setAttribute('data-testid', 'driver-skip-btn');
+      skipBtn.textContent = 'Skip Tour';
+      skipBtn.addEventListener('click', () => {
+        activeDriver?.destroy();
+      });
+      popover.footerButtons.prepend(skipBtn);
+    },
+    onDestroyed: () => {
+      callbacks.onCompleteMilestone?.('switch-brand');
+    },
+  });
+
+  activeDriver.drive();
+}
+
+/**
+ * Spotlights any single entry from the Personal Tooltip Library with its active
+ * societal-level copy and an expandable `<details>` use-case drawer.
+ */
+export async function runExpandableSpotlight(
+  entry: PersonalTooltipEntry,
+  level: SocietalUserLevel,
+  callbacks: TourCallbacks
+): Promise<void> {
+  callbacks.onSelectTab(entry.tab);
+  const el = await waitForElement(entry.targetSelector, 800);
+  const copy = entry.byLevel[level];
+
+  const spotlightDriver = driver({
+    animate: true,
+    allowClose: true,
+    overlayOpacity: 0.48,
+    stagePadding: 8,
+    stageRadius: 8,
+    popoverClass: 'strata-driver-popover strata-driver-expandable',
+    onPopoverRender: (popover) => {
+      popover.wrapper
+        .querySelectorAll('.strata-driver-details')
+        .forEach((node) => node.remove());
+
+      const details = document.createElement('details');
+      details.className = 'strata-driver-details';
+      details.setAttribute('data-testid', `driver-expand-spotlight-${entry.id}`);
+
+      const summary = document.createElement('summary');
+      summary.className = 'strata-driver-summary';
+      summary.textContent = `▸ ${entry.expandLabel}`;
+      details.addEventListener('toggle', () => {
+        summary.textContent = `${details.open ? '▾' : '▸'} ${entry.expandLabel}`;
+        spotlightDriver.refresh();
+      });
+      details.appendChild(summary);
+
+      const body = document.createElement('div');
+      body.className = 'strata-driver-details-body';
+
+      const list = document.createElement('ul');
+      list.className = 'strata-driver-usecase-list';
+      for (const uc of entry.useCases) {
+        const li = document.createElement('li');
+        li.textContent = uc;
+        list.appendChild(li);
+      }
+      body.appendChild(list);
+
+      const seq = document.createElement('div');
+      seq.className = 'strata-driver-seq-tip';
+      seq.textContent = entry.sequenceTip;
+      body.appendChild(seq);
+
+      details.appendChild(body);
+      popover.description.insertAdjacentElement('afterend', details);
+    },
+  });
+
+  spotlightDriver.highlight({
+    element: el ?? undefined,
+    popover: {
+      title: entry.title,
+      description: `${copy.headline}. ${copy.explanation} Tip: ${copy.realWorldTip}`,
+      side: 'bottom',
+      align: 'start',
+    },
+  });
+}
+
+
