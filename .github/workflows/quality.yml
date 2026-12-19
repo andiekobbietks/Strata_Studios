@@ -23,6 +23,8 @@ jobs:
         run: bun install
       - name: Validate UKIPO source manifest
         run: bun run ukipo:sources:validate
+      - name: SemVer and changelog alignment
+        run: bun run version:check
       - name: TypeScript check
         run: bun run lint
       - name: Image provenance regression tests
