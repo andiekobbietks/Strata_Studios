@@ -120,6 +120,7 @@ export function InteriorsWallpaperStudio({
   );
   const [restoredSha256, setRestoredSha256] = useState<string | null>(null);
   const [restorationProvenance, setRestorationProvenance] = useState<'restored-unverified' | 'ai-restored' | 'same-as-source'>('restored-unverified');
+  const [sourceProvenance, setSourceProvenance] = useState<'source-export' | 'uploaded-source'>('source-export');
   const [visualState, setVisualState] = useState<ArtworkVisualState>('split');
   const [splitCompareTarget, setSplitCompareTarget] = useState<'restored' | 'vector'>('restored');
   const [stagingSource, setStagingSource] = useState<'restored' | 'vector'>('restored');
@@ -351,6 +352,7 @@ export function InteriorsWallpaperStudio({
   // Upload any new phone drawing (JPG, PNG, WebP, or PDF) -> immediate EXIF + local cleanup + layered vector!
   const handleUploadArtwork = useCallback(
     async (file: File) => {
+      setSourceProvenance('uploaded-source');
       setRestorationProvenance('same-as-source');
       setAiError(null);
       setForensicsLoading(true);
@@ -805,7 +807,7 @@ export function InteriorsWallpaperStudio({
                                 {room.audienceTag}
                               </div>
                               <div className="mt-1">
-                                <ImageProvenanceBadge kind="unverified-photo" compact />
+                                <ImageProvenanceBadge kind="unverified-source" compact />
                               </div>
                             </div>
                           </button>
@@ -1262,7 +1264,7 @@ export function InteriorsWallpaperStudio({
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2 rounded-md border border-[#E4E6E8] bg-white px-3 py-2">
                   <span className="text-[10px] font-mono uppercase tracking-wide text-[#5A6570]">Artwork lineage</span>
-                  <ImageProvenanceBadge kind="source-export" />
+                  <ImageProvenanceBadge kind={sourceProvenance} />
                   <span className="text-[#68737D]" aria-hidden="true">→</span>
                   <ImageProvenanceBadge kind={restorationProvenance} />
                   <span className="text-[10px] text-[#68737D]">Vector plates are local derivatives, not camera photographs.</span>
