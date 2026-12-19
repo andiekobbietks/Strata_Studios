@@ -171,6 +171,7 @@ export function BrandKitViewport({
               label: `Reference Hub (${citations.length} Citations)`,
               icon: BookOpen,
             },
+            { id: 'compliance-academy' as const, label: 'Compliance Academy', icon: ShieldCheck },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = subView === tab.id;
