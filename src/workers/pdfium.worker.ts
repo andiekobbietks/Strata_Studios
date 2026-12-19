@@ -1,11 +1,16 @@
-import { DEFAULT_PDFIUM_WASM_URL, PdfiumEngineRunner } from '@embedpdf/engines';
+import { PdfiumEngineRunner } from '@embedpdf/engines';
 
-// The package's documented URL resolves to the WASM asset shipped with the pinned
-// dependency. Vite bundles it into Strata's own build; no third-party CDN is used.
+// Read the build-generated pointer and load the exact pinned WASM binary from
+// Strata's own origin. Do not use the library's CDN default URL.
 async function initialisePdfium() {
-  const response = await fetch(DEFAULT_PDFIUM_WASM_URL);
+  const manifestResponse = await fetch('/vendor/pdfium/current.json');
+  if (!manifestResponse.ok) {
+    throw new Error('The self-hosted PDFium WASM asset is missing. Run the predev or prebuild script.');
+  }
+  const manifest = await manifestResponse.json() as { version: string; url: string };
+  const response = await fetch(manifest.url);
   if (!response.ok) {
-    throw new Error(`Could not load bundled PDFium WebAssembly binary: HTTP ${response.status}`);
+    throw new Error(`Could not load self-hosted PDFium ${manifest.version}: HTTP ${response.status}`);
   }
   const wasmBinary = await response.arrayBuffer();
   const runner = new PdfiumEngineRunner(wasmBinary);
