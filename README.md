@@ -4,6 +4,29 @@
 
 Strata Studio is a mobile-first Progressive Web App (PWA) and desktop creative production suite built with React 19, TypeScript, Vite, Tailwind CSS, Express, Three.js, `pdfjs-dist`, `driver.js`, and `@radix-ui/react-tooltip`. It turns raw phone photos of hand-drawn artwork, ChatGPT/AI logos, and multi-sheet vector PDFs into editable cubic Bezier layers, calibrated UK interior wallpaper & framed fine-art mockups, London transit & UK billboard proofs, forensic camera/campaign audits, and filing-ready UKIPO IP PDF dossiers—entirely client-side and offline-first, with optional server-side AI cleanup.
 
+
+**Project status:** Pre-alpha, pre-release software. Strata Studio is under active development; core UKIPO compliance workflows and their source data are not yet fully implemented and verified. Capabilities, validation coverage and release readiness may change. Check the implementation status, automated tests and current CI results before relying on any compliance-related output.
+
+> **Pre-alpha notice:** This is not production-ready and is not a UKIPO filing service or a substitute for professional legal advice. The current build must not be treated as confirming registrability, legal ownership, filing eligibility or successful submission. TM3 and DF2A outputs are preparation aids only. Do not rely on them for a filing until the relevant workflow, source data, validation rules and exported documents have been independently checked.
+
+### Project maturity and release gates
+
+Strata Studio is currently classified as **Pre-alpha**. The application has substantial creative-production functionality and an emerging UKIPO compliance workbench, but the compliance upgrade has not yet met the evidence required for an Alpha milestone.
+
+| Stage | Exit evidence | Current position |
+| :--- | :--- | :--- |
+| **Pre-alpha** | Core architecture and major features are being built; important integrations, data and validation remain incomplete. | **Current stage.** |
+| **Alpha** | Essential workflows are implemented end-to-end; source datasets are populated and reconciled; repeatable internal tests pass; critical CI checks are green; known limitations are documented. | Not yet achieved. |
+| **Beta** | Feature scope is substantially complete; broader user testing has exercised realistic workflows; high-priority defects and usability issues are addressed. | Not yet achieved. |
+| **Release candidate** | Release-specific verification, security review, documentation and release gates pass with no unresolved release-blocking defects. | Not yet achieved. |
+| **Stable 1.0** | A supported, versioned release is approved and its compatibility, limitations and maintenance commitments are documented. | Not yet achieved. |
+
+**Alpha is the next maturity milestone, not a calendar-date promise.** It should be declared only after the essential TM3 and DF2A preparation journeys work end-to-end, the WIPO Nice Classification data is genuinely imported and reconciled with its provenance and licensing recorded, UKIPO-specific terms and guidance remain distinct, PDF viewing/export and tutorial journeys are tested, and the relevant automated tests and CI workflows pass. Beta requires feature-complete scope and meaningful external testing after Alpha.
+
+The maturity label is separate from the package version. A placeholder such as `0.0.0` is not itself a maturity assessment or a release. No release or version tag should be treated as approved until the release checks pass.
+
+**Current evidence and limitations:** [UKIPO compliance implementation status](docs/ukipo/COMPLIANCE_IMPLEMENTATION_STATUS.md), [compliance upgrade specification](docs/ukipo/UKIPO_COMPLIANCE_UPGRADE_SPEC.md), and the repository's current test and CI results. A mergeable pull request or a committed versioning policy does not, by itself, satisfy these maturity gates.
+
 ---
 
 ## Table of Contents
@@ -93,6 +116,40 @@ Strata Studio is engineered around established HCI, cognitive psychology, and ed
 - **Dual Coding (Paivio):** Every technical metric (repeat dimensions, safe-zone frames, Pantone swatches, Before/After fidelity, UK OOH viewing distances) pairs visual proof directly with plain-language or specialist copy.
 - **Fitts's Law & Mobile-First PWA Ergonomics:** Primary touch targets enforce `>= 40–44px` height, mobile navigation sits in the thumb-zone bottom bar (`60px`), and `vite-plugin-pwa` caches studio assets for offline use.
 - **Peak-End Rule (Kahneman):** Export workflows culminate in crisp confirmation states, downloadable archival PDFs, and portable `.strata` checkpoints.
+
+---
+
+## UI System & Component Catalogue
+
+Strata's reusable interface foundations live in `src/data/designTokens.ts` and `src/components/ui/StrataPrimitives.tsx`. The Contribution workspace includes an in-app **Component catalogue** (a lightweight Storybook-style reference) showing semantic status states, progress indicators, surface primitives and the identity palette.
+
+The catalogue and usage contract are documented in [docs/design-system/README.md](docs/design-system/README.md). It deliberately reuses Strata's self-dogfooded identity system: Forest Green `#1C381D`, Ink `#11181C`, Warm Cream `#FAF6EE`, Burgundy `#7D1416`, flat white surfaces and structural hairlines.
+
+The Human Contribution Map is a workflow evidence register, not an automated legal authorship or ownership assessment. Its statuses mean:
+- **Green / Verified:** every listed item is checked and marked reviewed by the creator.
+- **Amber / Unverified:** some evidence or an existing project artefact is present, but the checklist is incomplete or unreviewed.
+- **Red / Missing:** no evidence has been recorded for that area.
+- **Grey / Disputed:** the creator has flagged a conflict for human review.
+
+Project notes and checklist states are saved in browser local storage on the current device. This initial implementation does not upload evidence files or sync records across devices.
+
+---
+
+## UKIPO Source Library & Compliance Version Control
+
+The Contribution workspace includes an official-source library for UKIPO forms and guidance, WIPO classification references, relevant legislation and government policy reports.
+
+- Original official PDF files are preserved byte-for-byte and identified by SHA-256.
+- HTML-only source pages are preserved as retrieved HTML snapshots. Strata also creates a separate, checksum-addressed PDF rendering for convenient reading; it is explicitly labelled as a derived copy, never an official PDF.
+- Each source version records its canonical URL, retrieval time, redirect destination, HTTP metadata, checksum and review state.
+- PDF documents are rendered in-app with PDFium compiled to WebAssembly in a dedicated Web Worker.
+- Changed sources create candidate versions for human review. They do not silently update compliance rules or historical application reports.
+
+Run `bun run ukipo:sources:validate` to validate the manifest. To populate the archive locally, install Playwright Chromium with `bunx playwright install chromium`, then run `bun run ukipo:sources:sync`.
+
+See [the compliance upgrade specification](docs/ukipo/UKIPO_COMPLIANCE_UPGRADE_SPEC.md), [source library policy](docs/ukipo/SOURCE_LIBRARY_POLICY.md) and [source manifest](docs/ukipo/source-manifest.json).
+
+**Scope note:** this source library is the foundation for compliance version control. It does not by itself complete the trade mark/design validation engine or submit applications to UKIPO.
 
 ---
 
@@ -294,3 +351,20 @@ Image provenance checks are included in CI and can be run locally with `bun run 
 - **Security by Default:** All optional AI requests proxy strictly through `server.ts` using `process.env.GEMINI_API_KEY` with `store: false`, MIME validation, and payload limits. All user-uploaded SVGs are sanitized via `DOMPurify`, and Driver.js expandable popovers are constructed exclusively via safe DOM APIs (`createElement` + `textContent`) with zero `innerHTML` injection.
 - **Privacy on Export:** The Forensic EXIF Inspector flags embedded smartphone GPS coordinates and strips EXIF/GPS metadata automatically during canvas re-encoding for exported seamless wallpaper PNG tiles.
 - **Zero Lock-In Portability:** Every workspace state can be saved locally as a named Restore Point or exported as an open `.strata` ZIP archive (`manifest.json` + pure SVGs + TM3 metadata) that can be inspected or restored offline on any machine.
+
+
+## UKIPO compliance workbench
+
+The Brand Kit now includes a **Compliance Academy** with Driver.js guided tours and tutorials for JavaScript fundamentals, TM3 preparation, DF2A preparation, Nice Classification and effective-dated fee estimates. Typed TM3 and DF2A validators and candidate rule/fee version data live under src/utils/compliance/ and src/data/ukipo/.
+
+Implementation status and release blockers: [UKIPO compliance implementation status](docs/ukipo/COMPLIANCE_IMPLEMENTATION_STATUS.md). The NCL 13-2026 class index is present, but the complete accepted goods/services term list is not yet normalized or enabled; the official WIPO master-file import currently archives source files only. Do not treat this build as fully UKIPO-compliant or as a filing service.
+
+## OpenCode CLI and agent handoff
+
+This repository includes native OpenCode project instructions and a reusable maintenance skill:
+
+- [`AGENTS.md`](AGENTS.md) — repository-wide operating rules loaded as project instructions by compatible coding agents.
+- [`strata-maintenance` skill](.opencode/skills/strata-maintenance/SKILL.md) — Git/GitHub workflow, issue and PR discipline, ClickOps label setup, CI diagnosis, UKIPO/WIPO handoff and SemVer procedures.
+- [OpenCode setup and ClickOps runbook](docs/agents/OPENCODE_CLICKOPS.md) — human and agent instructions for starting OpenCode, creating/applying GitHub labels, verifying permissions and continuing the backlog.
+
+Start OpenCode from the repository root and ask it to read `AGENTS.md` and load `@strata-maintenance` before continuing repository maintenance. OpenCode can run the local Git executable through its terminal tools; GitHub remote actions still require valid authentication and repository permissions. These files do not grant permissions or imply that pending ClickOps has been performed.

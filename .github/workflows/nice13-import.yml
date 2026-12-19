@@ -1,0 +1,56 @@
+name: WIPO Nice 13 normalization and reconciliation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/ukipo-compliance-v2]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nice13-import-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  normalize-and-reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download, preserve, normalize and reconcile official WIPO NCL 13-2026 masters
+        run: |
+          set -euxo pipefail
+          node scripts/import-nice13-wipo.mjs 2>&1 | tee nice13-import.log
+      - name: Test XML normalizer
+        run: python3 scripts/test_normalize_nice13.py
+      - name: Verify generated official dataset is reconciled
+        run: |
+          python3 -c "import json; p=json.load(open('src/data/ukipo/classification/nice13-2026.terms.json')); assert p['completeTerms'] is True and p['reconciled'] is True and len(p['terms']) > 0 and 'en' in p['languages']; print('Verified', len(p['terms']), 'official term records across', p['languages'])"
+      - name: Commit immutable WIPO source archives and reconciled data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/official/wipo/ncl-13-2026/*.zip
+          git add data/official/wipo/ncl-13-2026/IMPORT_INVENTORY.json
+          git add src/data/ukipo/classification/nice13-2026.terms.json
+          git add src/data/ukipo/classification/nice13-2026.reconciliation.json
+          git diff --cached --quiet || (git commit -m "Import and reconcile official WIPO NCL 13-2026 data" && git push)
+      - name: Preserve importer diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nice13-import-diagnostics
+          path: nice13-import.log
+          if-no-files-found: ignore

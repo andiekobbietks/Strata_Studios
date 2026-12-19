@@ -1,0 +1,47 @@
+name: UKIPO source archive refresh
+
+on:
+  push:
+    branches:
+      - feat/ukipo-compliance-v2
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-source-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the triggering branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install
+      - name: Install Chromium for HTML-to-PDF snapshots
+        run: bunx playwright install --with-deps chromium
+      - name: Validate source manifest
+        run: bun run ukipo:sources:validate
+      - name: Archive official source versions
+        id: archive
+        continue-on-error: true
+        run: bun run ukipo:sources:sync
+      - name: Commit candidate source snapshots and sync report
+        uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          branch: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          commit_message: 'Archive candidate UKIPO and IP source versions'
+          file_pattern: 'public/ukipo-sources/**'

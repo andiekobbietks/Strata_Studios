@@ -20,13 +20,14 @@ import { getPalettePrintSpec } from '../utils/pantoneMatcher';
 import { PaletteSwatchTooltip } from './PaletteSwatchTooltip';
 import { StudioTooltip } from './StudioTooltip';
 import { UkipoPreflightHubView } from './UkipoPreflightHubView';
+import { UkipoComplianceAcademy } from './UkipoComplianceAcademy';
 import {
   STRATA_LOGO_VARIATIONS,
   STRATA_UKIPO_PDF_URL,
 } from '../data/strataBrand';
 import { triggerSvgDownload } from '../utils/svgDomBridge';
 
-export type BrandKitSubView = 'kit' | 'tm3-preflight' | 'reference-hub';
+export type BrandKitSubView = 'kit' | 'tm3-preflight' | 'reference-hub' | 'compliance-academy';
 
 interface BrandKitViewportProps {
   brand: BrandProfile;
@@ -170,6 +171,7 @@ export function BrandKitViewport({
               label: `Reference Hub (${citations.length} Citations)`,
               icon: BookOpen,
             },
+            { id: 'compliance-academy' as const, label: 'Compliance Academy', icon: ShieldCheck },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = subView === tab.id;
@@ -194,7 +196,9 @@ export function BrandKitViewport({
           })}
         </div>
 
-        {subView !== 'kit' ? (
+        {subView === 'compliance-academy' ? (
+          <UkipoComplianceAcademy />
+        ) : subView !== 'kit' ? (
           <UkipoPreflightHubView
             brand={brand}
             mode={subView}
