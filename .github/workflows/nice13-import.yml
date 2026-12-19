@@ -1,0 +1,58 @@
+name: WIPO Nice 13 normalization and reconciliation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/ukipo-compliance-v2]
+    paths:
+      - "scripts/import-nice13-wipo.mjs"
+      - "scripts/normalize-nice13-wipo.py"
+      - "scripts/test_normalize_nice13.py"
+      - "src/data/ukipo/classification/nice13Terms.ts"
+      - ".github/workflows/nice13-import.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nice13-import-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  normalize-and-reconcile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out branch
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref_name }}
+          token: \${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install project dependencies
+        run: bun install
+      - name: Download, preserve, normalize and reconcile official WIPO NCL 13-2026 masters
+        run: bun run ukipo:nice13:import
+      - name: Test XML normalizer
+        run: bun run ukipo:nice13:test
+      - name: TypeScript checks
+        run: bun run lint
+      - name: Run project and compliance regression tests
+        run: bun run test
+      - name: Production build
+        run: bun run build
+      - name: Commit immutable WIPO source archives and reconciled data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/official/wipo/ncl-13-2026/*.zip
+          git add data/official/wipo/ncl-13-2026/IMPORT_INVENTORY.json
+          git add src/data/ukipo/classification/nice13-2026.terms.json
+          git add src/data/ukipo/classification/nice13-2026.reconciliation.json
+          git diff --cached --quiet || (git commit -m "Import and reconcile official WIPO NCL 13-2026 data" && git push)
