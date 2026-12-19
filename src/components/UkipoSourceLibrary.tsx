@@ -19,7 +19,7 @@ type ArchivePointer = {
   metadataPath: string;
   reviewStatus: string;
 };
-type PdfiumDocument = { pages: unknown[] };
+type PdfiumDocument = { pages: any[] };
 
 const sources = sourceManifest.sources as SourceItem[];
 
@@ -87,6 +87,27 @@ export function UkipoSourceLibrary() {
       engineRef.current = null;
       documentRef.current = null;
     };
+  }, [selected]);
+
+  useEffect(() => {
+    if (!selected || selected.kind !== 'html') return;
+    let cancelled = false;
+    setLoading(true);
+    fetch(`/ukipo-sources/${selected.id}/current.json`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('This page snapshot has not yet been archived. Run the UKIPO source sync command.');
+        return response.json() as Promise<ArchivePointer>;
+      })
+      .then((pointer) => {
+        if (!cancelled) setArchive(pointer);
+      })
+      .catch((reason: unknown) => {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load archived page snapshot.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [selected]);
 
   useEffect(() => {
@@ -183,9 +204,22 @@ export function UkipoSourceLibrary() {
               )}
             </div>
           ) : (
-            <div className="mt-4 rounded-lg border border-[#D8DCE0] bg-[#F6F7F8] p-4 text-sm text-[#5A6570]">
-              This is an official HTML guidance page. Its archived response snapshot becomes available here after the source synchronisation job has run.
-              <p className="mt-2"><a href={selected.url} target="_blank" rel="noreferrer" className="font-medium text-[#1C381D] underline">Open live official page</a></p>
+            <div className="mt-4">
+              {archive ? (
+                <>
+                  <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded-full bg-[#E9F2E9] px-2.5 py-1 text-[#1C381D]">Archived HTML snapshot</span>
+                    <span className="text-[#68737D]">SHA-256: {archive.sha256}</span>
+                    <a className="underline text-[#1C381D]" href={archive.versionPath} target="_blank" rel="noreferrer">Open archived page</a>
+                  </div>
+                  <iframe title={`Archived official source: ${selected.title}`} src={archive.versionPath} sandbox="" className="w-full h-[640px] rounded-xl border border-[#D8DCE0] bg-white" />
+                </>
+              ) : (
+                <div className="rounded-lg border border-[#D8DCE0] bg-[#F6F7F8] p-4 text-sm text-[#5A6570]">
+                  {error || 'This official HTML page has not yet been archived in this build.'}
+                  <p className="mt-2"><a href={selected.url} target="_blank" rel="noreferrer" className="font-medium text-[#1C381D] underline">Open live official page</a></p>
+                </div>
+              )}
             </div>
           )}
           <p className="mt-4 text-[11px] leading-relaxed text-[#68737D]">
