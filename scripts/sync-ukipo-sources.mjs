@@ -63,7 +63,7 @@ for (const source of manifest.sources) {
         reviewStatus: 'candidate-review-required',
       }, null, 2) + '\n');
     }
-    console.log(`${existing ? 'UNCHANGED' : 'ARCHIVED'} ${source.id} ${sha256}`);
+    console.log(`${existing ? 'UNCHANGED' : checkOnly ? 'WOULD ARCHIVE' : 'ARCHIVED'} ${source.id} ${sha256}`);
   } catch (error) {
     results.push({ id: source.id, error: String(error) });
     console.error(`FAILED ${source.id}: ${String(error)}`);
