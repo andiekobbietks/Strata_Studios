@@ -4,12 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/ukipo-compliance-v2]
-    paths:
-      - "scripts/import-nice13-wipo.mjs"
-      - "scripts/normalize-nice13-wipo.py"
-      - "scripts/test_normalize_nice13.py"
-      - "src/data/ukipo/classification/nice13Terms.ts"
-      - ".github/workflows/nice13-import.yml"
 
 permissions:
   contents: write
@@ -38,7 +32,9 @@ jobs:
       - name: Install project dependencies
         run: bun install
       - name: Download, preserve, normalize and reconcile official WIPO NCL 13-2026 masters
-        run: bun run ukipo:nice13:import
+        run: |
+          set -euxo pipefail
+          bun run ukipo:nice13:import 2>&1 | tee nice13-import.log
       - name: Test XML normalizer
         run: bun run ukipo:nice13:test
       - name: TypeScript checks
@@ -56,3 +52,10 @@ jobs:
           git add src/data/ukipo/classification/nice13-2026.terms.json
           git add src/data/ukipo/classification/nice13-2026.reconciliation.json
           git diff --cached --quiet || (git commit -m "Import and reconcile official WIPO NCL 13-2026 data" && git push)
+      - name: Preserve importer diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nice13-import-diagnostics
+          path: nice13-import.log
+          if-no-files-found: ignore
