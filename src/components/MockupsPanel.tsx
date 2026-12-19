@@ -227,6 +227,9 @@ export function MockupsPanel({
           </span>
         </div>
 
+        <p className="mb-2 text-[10px] leading-relaxed text-[#5A6570]">
+          Provenance is evidence-based: mock-up labels describe the asset&apos;s role, not its capture method. No scene in this picker is currently verified camera photography.
+        </p>
         <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-0.5" role="listbox" aria-label="Mockup scenes">
           {scenes.map((scene) => {
             const Icon = SCENE_ICONS[scene.id] ?? Shirt;
