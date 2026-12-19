@@ -4,6 +4,8 @@ export type ImageProvenanceKind =
   | 'generated-mockup'
   | 'mockup'
   | 'unverified-photo'
+  | 'unverified-source'
+  | 'uploaded-source'
   | 'source-export'
   | 'restored-unverified'
   | 'ai-restored'
@@ -25,9 +27,19 @@ const BADGE_COPY: Record<ImageProvenanceKind, { label: string; detail: string; c
     detail: 'Photographic appearance alone does not authenticate the camera original, creator, date, or licence.',
     className: 'border-amber-300 bg-amber-50 text-amber-900',
   },
+  'unverified-source': {
+    label: 'Scene image · origin unverified',
+    detail: 'The room image may be generated, staged, or licensed stock. No verified camera source is recorded.',
+    className: 'border-amber-300 bg-amber-50 text-amber-900',
+  },
+  'uploaded-source': {
+    label: 'Uploaded source · origin unverified',
+    detail: 'This file was uploaded during the current session. Its upstream creator and capture provenance have not been verified.',
+    className: 'border-amber-300 bg-amber-50 text-amber-900',
+  },
   'source-export': {
     label: 'Source document export',
-    detail: 'Repository evidence identifies an Apple Photos PDF export; this does not prove an untouched camera original.',
+    detail: 'The preloaded source is an Apple Photos PDF export; this does not prove an untouched camera original.',
     className: 'border-sky-200 bg-sky-50 text-sky-900',
   },
   'restored-unverified': {
