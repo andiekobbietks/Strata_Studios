@@ -58,8 +58,8 @@ for (const source of manifest.sources) {
       const currentDir = path.join(outputRoot, source.id);
       await mkdir(currentDir, { recursive: true });
       await writeFile(path.join(currentDir, 'current.json'), JSON.stringify({
-        sourceId: source.id, sha256, versionPath: path.relative(root, filePath).replaceAll(path.sep, '/'),
-        metadataPath: path.relative(root, path.join(versionDir, 'metadata.json')).replaceAll(path.sep, '/'),
+        sourceId: source.id, sha256, versionPath: '/' + path.relative(outputRoot, filePath).replaceAll(path.sep, '/'),
+        metadataPath: '/' + path.relative(outputRoot, path.join(versionDir, 'metadata.json')).replaceAll(path.sep, '/'),
         reviewStatus: 'candidate-review-required',
       }, null, 2) + '\n');
     }
