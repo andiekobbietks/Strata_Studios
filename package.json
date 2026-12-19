@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "ukipo:sources:sync": "node scripts/sync-ukipo-sources.mjs",
     "ukipo:sources:check": "node scripts/sync-ukipo-sources.mjs --check",
-    "ukipo:sources:validate": "node scripts/validate-ukipo-manifest.mjs"
+    "ukipo:sources:validate": "node scripts/validate-ukipo-manifest.mjs",
+    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx"
   },
   "dependencies": {
     "@google/genai": "^3.11.1",
