@@ -1,5 +1,3 @@
-import type { ReactNode } from 'react';
-
 export type ImageProvenanceKind =
   | 'generated-mockup'
   | 'mockup'
@@ -63,7 +61,6 @@ interface ImageProvenanceBadgeProps {
   kind: ImageProvenanceKind;
   className?: string;
   compact?: boolean;
-  children?: ReactNode;
 }
 
 export function ImageProvenanceBadge({
