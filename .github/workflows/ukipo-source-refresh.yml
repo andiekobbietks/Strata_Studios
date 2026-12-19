@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - feat/ukipo-compliance-v2
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   workflow_dispatch:
   schedule:
     - cron: '23 5 * * 1'
@@ -18,7 +20,7 @@ jobs:
       - name: Check out the triggering branch
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -40,6 +42,6 @@ jobs:
       - name: Commit candidate source snapshots and sync report
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
-          branch: ${{ github.ref_name }}
+          branch: ${{ github.event.pull_request.head.ref || github.ref_name }}
           commit_message: 'Archive candidate UKIPO and IP source versions'
           file_pattern: 'public/ukipo-sources/**'
