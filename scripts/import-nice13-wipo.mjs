@@ -12,5 +12,12 @@ for(const name of files){const response=await fetch(base+name);if(!response.ok)t
 const filesFound=[];async function walk(dir){const {readdir,stat}=await import('node:fs/promises');for(const n of await readdir(dir)){const p=path.join(dir,n);if((await stat(p)).isDirectory())await walk(p);else if(/\.(xml|txt|csv)$/i.test(n))filesFound.push(p);}}
 for(const name of files)await walk(path.join(root,name.replace('.zip','')));
 if(!filesFound.length)throw new Error('No XML/text files found in WIPO master files; inspect archive structure before normalising.');
-await writeFile(path.join(root,'IMPORT_INVENTORY.json'),JSON.stringify({edition:'NCL 13-2026',source:'WIPO',retrievedAt:new Date().toISOString(),sourceChecksums,files:filesFound.map(p=>({path:path.relative(root,p)})),normalizationStatus:'raw-master-files-preserved; XML schema adapter and official term-count reconciliation required'},null,2));
-console.log('WIPO source files archived. XML schema adapter must be reviewed before publishing normalized terms; raw source files are preserved.');
+const inventoryPath=path.join(root,'IMPORT_INVENTORY.json');
+const inventory={edition:'NCL 13-2026',source:'WIPO',retrievedAt:new Date().toISOString(),sourceChecksums,files:filesFound.map(p=>({path:path.relative(root,p)})),normalizationStatus:'raw-master-files-preserved'};
+await writeFile(inventoryPath,JSON.stringify(inventory,null,2));
+const output=path.resolve('src/data/ukipo/classification/nice13-2026.terms.json');
+await run('python3',['scripts/normalize-nice13-wipo.py','--root',root,'--inventory',inventoryPath,'--output',output]);
+inventory.normalizationStatus='normalized-and-reconciled';
+inventory.normalizedOutput=path.relative(process.cwd(),output);
+await writeFile(inventoryPath,JSON.stringify(inventory,null,2));
+console.log('WIPO NCL 13-2026 XML normalized and reconciled; raw source archives remain preserved.');
