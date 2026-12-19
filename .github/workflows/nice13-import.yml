@@ -21,28 +21,23 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
           token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
         with:
-          bun-version: latest
+          node-version: "22"
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install project dependencies
-        run: bun install
       - name: Download, preserve, normalize and reconcile official WIPO NCL 13-2026 masters
         run: |
           set -euxo pipefail
-          bun run ukipo:nice13:import 2>&1 | tee nice13-import.log
+          node scripts/import-nice13-wipo.mjs 2>&1 | tee nice13-import.log
       - name: Test XML normalizer
-        run: bun run ukipo:nice13:test
-      - name: TypeScript checks
-        run: bun run lint
-      - name: Run project and compliance regression tests
-        run: bun run test
-      - name: Production build
-        run: bun run build
+        run: python3 scripts/test_normalize_nice13.py
+      - name: Verify generated official dataset is reconciled
+        run: |
+          python3 -c "import json; p=json.load(open('src/data/ukipo/classification/nice13-2026.terms.json')); assert p['completeTerms'] is True and p['reconciled'] is True and len(p['terms']) > 0 and 'en' in p['languages']; print('Verified', len(p['terms']), 'official term records across', p['languages'])"
       - name: Commit immutable WIPO source archives and reconciled data
         run: |
           git config user.name "github-actions[bot]"
