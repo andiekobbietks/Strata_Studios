@@ -238,6 +238,13 @@ export function CreativePlugReplica({
             )}
           </div>
 
+          <div className="px-5 sm:px-10 pt-3 max-w-[960px] mx-auto">
+            <ImageProvenanceBadge kind="unverified-photo" />
+            <p className="mt-1 text-[10px] text-[#68645E]">
+              These documentary-style gallery images are not authenticated originals; creator, capture date and licence are not established in the repository.
+            </p>
+          </div>
+
           {/* 2. Asymmetric Editorial Gallery Collage + Notebook Rules */}
           <section
             id="cp-top"
