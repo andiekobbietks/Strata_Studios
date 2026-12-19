@@ -13,7 +13,9 @@
     "ukipo:sources:sync": "node scripts/sync-ukipo-sources.mjs",
     "ukipo:sources:check": "node scripts/sync-ukipo-sources.mjs --check",
     "ukipo:sources:validate": "node scripts/validate-ukipo-manifest.mjs",
-    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx"
+    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx",
+    "predev": "node scripts/copy-pdfium-wasm.mjs",
+    "prebuild": "node scripts/copy-pdfium-wasm.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.11.1",
