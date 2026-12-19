@@ -19,8 +19,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Install Chromium for HTML-to-PDF snapshots
+        run: npx playwright install --with-deps chromium
+      - name: Validate source manifest
+        run: npm run ukipo:sources:validate
       - name: Archive official source versions
-        run: node scripts/sync-ukipo-sources.mjs
+        run: npm run ukipo:sources:sync
       - name: Open review pull request
         uses: peter-evans/create-pull-request@v7
         with:
