@@ -181,6 +181,7 @@ export function UkipoSourceLibrary() {
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
                   <span className="rounded-full bg-[#E9F2E9] px-2.5 py-1 text-[#1C381D]">Archived original</span>
                   <span className="text-[#68737D]">SHA-256: {archive.sha256}</span>
+                  <span className="rounded-full bg-[#FFF2D8] px-2.5 py-1 text-[#7A4A00]">{archive.reviewStatus}</span>
                   <a className="underline text-[#1C381D]" href={archive.versionPath} target="_blank" rel="noreferrer">Open original PDF</a>
                 </div>
               ) : (
