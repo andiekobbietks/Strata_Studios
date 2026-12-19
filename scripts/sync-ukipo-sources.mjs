@@ -44,16 +44,18 @@ for (const source of manifest.sources) {
         await page.setContent(printableHtml, { waitUntil: 'networkidle', timeout: 45000 });
         const pdfBytes = Buffer.from(await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true }));
         derivedPdf = {
-          filename: 'source-page-derived.pdf',
           sha256: createHash('sha256').update(pdfBytes).digest('hex'),
           bytes: pdfBytes.length,
           generatedAt: new Date().toISOString(),
           generator: 'Playwright Chromium PDF print',
           derivedFromSourceSha256: sha256,
+          filename: null,
           classification: 'STRATA_DERIVED_RENDERING_NOT_OFFICIAL_PDF',
         };
-        await mkdir(versionDir, { recursive: true });
-        await writeFile(path.join(versionDir, derivedPdf.filename), pdfBytes);
+        derivedPdf.filename = `derived-pdf/${derivedPdf.sha256}.pdf`;
+        const derivedPdfPath = path.join(versionDir, derivedPdf.filename);
+        await mkdir(path.dirname(derivedPdfPath), { recursive: true });
+        try { await access(derivedPdfPath); } catch { await writeFile(derivedPdfPath, pdfBytes); }
       } finally {
         await page.close();
       }
