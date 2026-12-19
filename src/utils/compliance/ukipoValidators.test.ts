@@ -14,7 +14,7 @@ test('TM3 validator retains review state for series and exact terms',()=>{
  assert.ok(report.counts.review>=3);assert.equal(report.counts.block,0);
 });
 test('DF2A validator blocks more than 12 illustrations per design',()=>{
- const illustrations=Array.from({length:13},(_,i)=>({id:String(i),fileName:'view.png',mimeType:'image/png',viewLabel:'View '+i,representationType:'photograph' as const,isClear:true,isolatedDesign:true,consistentWithOtherViews:true,hasCaptionsOrDimensions:false,hasUnrelatedObjects:false,isPresentationMockup:false}));
+ const illustrations=Array.from({length:13},(_,i)=>({id:String(i),designNumber:1,fileName:'view.png',mimeType:'image/png',viewLabel:'View '+i,representationType:'photograph' as const,isClear:true,isolatedDesign:true,consistentWithOtherViews:true,hasCaptionsOrDimensions:false,hasUnrelatedObjects:false,isPresentationMockup:false}));
  const report=validateDF2A({id:'d',applicant,productIndication:'Chair',designCount:1,illustrations,publication:'publish',disclaimers:'',declarationConfirmed:true,filingRoute:'online',createdAt:'2026-12-19'});
  assert.equal(report.checks.find(c=>c.id==='DF2A-ILL-001')?.status,'block');
 });
