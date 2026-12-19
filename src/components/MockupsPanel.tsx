@@ -35,6 +35,7 @@ import {
 } from '../utils/mockupWarpEngine';
 import { findUniversalMockupById } from '../utils/visualSemanticsEngine';
 import { StudioTooltip } from './StudioTooltip';
+import { ImageProvenanceBadge } from './ImageProvenanceBadge';
 
 export type MockupInkMode = 'auto' | 'live' | 'gold' | 'cream' | 'ukipo';
 
@@ -272,6 +273,14 @@ export function MockupsPanel({
                     <p className="text-[11px] text-[#5A6570] truncate mt-0.5">
                       {scene.subtitle}
                     </p>
+                    <div className="mt-1">
+                      <ImageProvenanceBadge
+                        compact
+                        kind={scene.id.startsWith('aktops-') && scene.id !== 'aktops-collection-hub'
+                          ? 'generated-mockup'
+                          : 'mockup'}
+                      />
+                    </div>
                   </div>
                 </button>
               </StudioTooltip>
