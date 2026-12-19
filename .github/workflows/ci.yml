@@ -21,7 +21,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
       - name: Generate dependency lock for this legacy lockfile-free repository
         run: npm install --package-lock-only --ignore-scripts
       - name: Install dependencies
