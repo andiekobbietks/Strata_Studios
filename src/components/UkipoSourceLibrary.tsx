@@ -2,7 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import sourceManifest from '../../docs/ukipo/source-manifest.json';
 import { loadPdfDocument, renderPdfPageToDataUrl } from '../utils/pdfRenderer';
 
-type SourceItem = (typeof sourceManifest.sources)[number];
+type SourceItem = {
+  id: string;
+  title: string;
+  authority: string;
+  kind: 'pdf' | 'html';
+  url: string;
+  landingPageUrl?: string;
+  expectedRevision?: string;
+  category: string;
+};
 type ArchivePointer = {
   sourceId: string;
   sha256: string;
