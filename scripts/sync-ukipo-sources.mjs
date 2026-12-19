@@ -120,7 +120,7 @@ if (!checkOnly) {
     successfulSources: results.length - failed.length,
     failedSources: failed,
     reviewStatus: 'candidate-review-required',
-  }, null, 2) + '\\n');
+  }, null, 2) + '\n');
 }
 console.log(`\n${results.length - failed.length}/${results.length} sources fetched successfully.`);
 if (failed.length) process.exitCode = 1;
