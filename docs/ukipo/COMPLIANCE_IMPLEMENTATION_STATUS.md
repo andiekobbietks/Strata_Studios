@@ -10,7 +10,11 @@ Updated: 19 December 2026
 - Effective-dated candidate UKIPO fee schedule and calculation functions for TM3 standard online/paper/Right Start first-stage estimates and DF2A online/paper estimates.
 - Candidate ruleset history with stable IDs and source-manifest IDs.
 - A 45-class Nice index and edition metadata for NCL 13-2026.
-- A WIPO master-file download/archive script. It preserves the source ZIPs and produces an inventory.
+- A WIPO master-file download/archive script with retries, SHA-256 inventory and immutable filename collision protection.
+- A Python XML normalizer for the WIPO taxonomy and English/French indications: joins six-digit basic numbers to the official class map, retains master labels, synonyms and sort expressions, and fails closed on missing/extra basic numbers or duplicate masters.
+- A reconciliation report design and fixture tests covering 45 classes, master/synonym labels, missing basic numbers and wrong editions.
+- A dedicated GitHub Actions import workflow that downloads, normalizes, tests and commits the original WIPO ZIPs plus generated dataset only after the gates pass.
+- TM3 exact-term/class cross-checks against normalized WIPO data, with custom or unmatched wording routed to review rather than automatically rejected.
 - A Strata Compliance Academy inside Brand Kit, with JavaScript fundamentals and TM3, DF2A, Nice 13 and fee tutorials.
 - Interactive TM3 and DF2A draft workbench: applicant fields, mark representation metadata, goods/services lines, illustration metadata, user inspection flags, publication/deferment choice, live validation reports and local SHA-256 fingerprinting. Uploaded file bytes are not sent or retained.
 - Driver.js tour for the Academy, inline code examples, answer checks and live calls to the TM3/DF2A validators and fee calculators.
@@ -18,13 +22,13 @@ Updated: 19 December 2026
 
 ## Not yet complete / release blockers
 
-1. **Complete Nice accepted-term database:** the current TypeScript dataset contains a class index and heading descriptions only. The WIPO source import script currently downloads and preserves the official master ZIPs but does not yet parse the official XML into normalized searchable terms. `NICE13_DATA.completeTerms` is intentionally false. Do not represent this as a complete goods/services term database.
-2. **WIPO schema adapter and licence review:** inspect the exact downloaded XML schema, normalize class/term/basic-number/status/language fields, preserve source checksums, acknowledge WIPO copyright and verify term counts against WIPO NCLPUB before enabling accepted-term search.
-3. **Fee and rule approval:** values are candidate data based on official GOV.UK schedules, not yet source-review-approved. Right Start estimate reports the initial payment stage only; the second payment and total should be surfaced distinctly before release.
-4. **TM3/DF2A full user workspaces:** validators are implemented and exercised by the Academy using deliberately incomplete sample records. The complete guided data-entry, secure file upload, representation inspection, historical application snapshot and deterministic export flows still need integration.
-5. **Source version pinning:** rule records point to manifest IDs, but the final published rule set must pin the exact archived source checksum/version. Candidate source snapshots must be reviewed before publication.
-6. **CI:** the latest observed Quality checks and source archive refresh runs failed. Job log retrieval returned a GitHub 404, so the failure cause has not been diagnosed. Re-run and inspect fresh logs before treating the branch as tested.
-7. **PDFium reader and source archive population:** the previously documented browser-render and source archive execution checks remain outstanding.
+1. **The real WIPO import has not completed successfully.** The XML normalizer and reconciliation code are committed, but GitHub Actions import runs are failing and log retrieval is unavailable. The checked-in generated dataset is still an empty placeholder with completeTerms=false and reconciled=false. Do not treat the full WIPO term set as present until the workflow commits populated JSON, raw ZIP archives, checksums and a passing reconciliation report.
+2. **Official class headings and explanatory notes:** the current class-heading index remains manually maintained. These language-dependent WIPO texts are not yet normalized from their own master XML files and reconciled against the source.
+3. **UKIPO accepted terms are a separate integration:** WIPO's Nice alphabetical list is a classification reference, not a promise that UKIPO will accept every indication as a filing-ready specification. UKIPO-specific pre-approved terms and examination practice still need their own source integration and review logic.
+4. **Fee and rule approval:** values are candidate data based on official GOV.UK schedules, not yet source-review-approved. Rule publication remains gated on exact archived source checksums and human review.
+5. **TM3/DF2A full user workspaces:** the draft workbench and validators exist, but secure file upload, persistent historical application snapshots and complete deterministic export packs still need integration.
+6. **CI:** latest Quality checks, source archive refresh and WIPO import workflow runs failed. Job log retrieval returned GitHub 404, so the failure cause has not been diagnosed. Re-run and inspect fresh logs before treating the branch as tested.
+7. **PDFium reader and source archive population:** browser-render verification and the UKIPO official source archive execution checks remain outstanding.
 
 ## Safety and legal boundaries
 
