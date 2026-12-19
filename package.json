@@ -4,18 +4,16 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "node scripts/copy-pdfium-wasm.mjs && tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build",
+    "build": "node scripts/copy-pdfium-wasm.mjs && vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "ukipo:sources:sync": "node scripts/sync-ukipo-sources.mjs",
     "ukipo:sources:check": "node scripts/sync-ukipo-sources.mjs --check",
     "ukipo:sources:validate": "node scripts/validate-ukipo-manifest.mjs",
-    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx",
-    "predev": "node scripts/copy-pdfium-wasm.mjs",
-    "prebuild": "node scripts/copy-pdfium-wasm.mjs"
+    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx"
   },
   "dependencies": {
     "@google/genai": "^3.11.1",
