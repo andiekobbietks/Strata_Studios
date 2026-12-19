@@ -16,6 +16,7 @@ const outputRoot = path.join(root, 'public/ukipo-sources');
 const checkOnly = process.argv.includes('--check');
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 const results = [];
+let chromium = null;
 
 for (const source of manifest.sources) {
   try {
@@ -29,6 +30,34 @@ for (const source of manifest.sources) {
     const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
     const versionDir = path.join(outputRoot, source.id, 'versions', sha256);
     const filePath = path.join(versionDir, source.archiveFilename);
+    let derivedPdf = null;
+    if (source.kind === 'html' && !checkOnly) {
+      const { chromium: chromiumLauncher } = await import('playwright');
+      chromium ??= await chromiumLauncher.launch({ headless: true });
+      const page = await chromium.newPage({ javaScriptEnabled: false });
+      try {
+        const html = bytes.toString('utf8');
+        const baseTag = `<base href="${response.url}">`;
+        const printableHtml = /<head[^>]*>/i.test(html)
+          ? html.replace(/<head([^>]*)>/i, (match) => `${match}${baseTag}`)
+          : `${baseTag}${html}`;
+        await page.setContent(printableHtml, { waitUntil: 'networkidle', timeout: 45000 });
+        const pdfBytes = Buffer.from(await page.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true }));
+        derivedPdf = {
+          filename: 'source-page-derived.pdf',
+          sha256: createHash('sha256').update(pdfBytes).digest('hex'),
+          bytes: pdfBytes.length,
+          generatedAt: new Date().toISOString(),
+          generator: 'Playwright Chromium PDF print',
+          derivedFromSourceSha256: sha256,
+          classification: 'STRATA_DERIVED_RENDERING_NOT_OFFICIAL_PDF',
+        };
+        await mkdir(versionDir, { recursive: true });
+        await writeFile(path.join(versionDir, derivedPdf.filename), pdfBytes);
+      } finally {
+        await page.close();
+      }
+    }
     const metadata = {
       sourceId: source.id,
       title: source.title,
@@ -74,3 +103,4 @@ const failed = results.filter((item) => item.error);
 console.log(`\n${results.length - failed.length}/${results.length} sources fetched successfully.`);
 if (failed.length) process.exitCode = 1;
 if (checkOnly) console.log('Check-only mode: no archive files were written.');
+if (chromium) await chromium.close();
