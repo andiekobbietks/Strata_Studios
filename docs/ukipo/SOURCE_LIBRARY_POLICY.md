@@ -29,7 +29,7 @@ The script is an archive tool, not a legal review tool. A changed checksum creat
 
 ## Drift controls
 - CI should run source-manifest completeness and rule-to-source integrity checks.
-- A scheduled sync can detect changes, but it must open a review task rather than auto-publish changed guidance.
+- A scheduled sync may archive new source bytes as inert candidate versions and write a sync report. Candidate sources must remain visibly marked for review; the job must never activate compliance rules or alter historical application reports.
 - A release must be blocked when required sources are missing, unreviewed or referenced by dangling IDs.
 - Display the date last checked and warn when a source exceeds its configured review interval.
 - Do not infer that a page is legally stale solely because its HTTP metadata changes; review the actual content.
