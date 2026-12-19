@@ -61,7 +61,7 @@ The manifest is the authoritative list of sources to synchronise. The archive is
 Strata already depends on `pdfjs-dist`, but the source-library reader now uses a dedicated PDFium WebAssembly engine via the pinned `@embedpdf/engines` and `@embedpdf/pdfium` packages. The existing PDF.js renderer remains available for the platform's existing PDF workflows.
 
 The reader workspace should provide:
-- PDF.js worker-based rendering, page navigation, zoom, fit-to-width and text selection/search;
+- PDFium WebAssembly worker-based rendering, page navigation and zoom, with direct open/download of the original PDF for native text selection/search;
 - source title, authority, revision date, archived version and SHA-256 shown beside the document;
 - clear distinction between **archived original** and **current live source**;
 - page thumbnails and direct open/download of the exact archived file;
@@ -69,7 +69,7 @@ The reader workspace should provide:
 - accessibility controls and keyboard navigation;
 - no modification or re-saving of the authoritative original PDF.
 
-**WASM implementation:** the source library uses PDFium compiled to WebAssembly in a dedicated worker. The WASM binary is imported from the pinned npm package and bundled/self-hosted by Strata; it must not be fetched from a third-party CDN at runtime. The reader is read-only and must be regression-tested against the archived official PDFs. Review package and upstream PDFium licensing, security advisories, bundle size, browser support and worker lifecycle at each dependency update.
+**WASM implementation:** the source library uses PDFium compiled to WebAssembly in a dedicated worker. A predev/prebuild script copies the WASM binary from the exact pinned npm package into a versioned `public/vendor/pdfium/<version>/` path and writes a same-origin manifest. The worker reads that manifest; it must not use the package's CDN default URL. The reader is read-only and must be regression-tested against the archived official PDFs. Review package and upstream PDFium licensing, security advisories, bundle size, browser support and worker lifecycle at each dependency update.
 
 ## 4. Trade mark preparation
 
