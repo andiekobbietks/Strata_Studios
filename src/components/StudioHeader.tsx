@@ -19,6 +19,7 @@ export type WorkspaceTab =
   | 'mockups'
   | 'brandkit'
   | 'sheets'
+  | 'evidence'
   | 'text';
 
 interface StudioHeaderProps {
@@ -78,6 +79,13 @@ const NAV_ITEMS: Array<{
     shortLabel: 'PDFs',
     hint: '9 production sheets, PDF vector extraction & AI layer tools',
     Icon: FileText,
+  },
+  {
+    id: 'evidence',
+    label: 'Contribution',
+    shortLabel: 'Evidence',
+    hint: 'Human contribution map, provenance checklist and evidence gaps',
+    Icon: ShieldCheck,
   },
 ];
 
