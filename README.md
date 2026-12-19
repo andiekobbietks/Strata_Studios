@@ -96,6 +96,40 @@ Strata Studio is engineered around established HCI, cognitive psychology, and ed
 
 ---
 
+## UI System & Component Catalogue
+
+Strata's reusable interface foundations live in `src/data/designTokens.ts` and `src/components/ui/StrataPrimitives.tsx`. The Contribution workspace includes an in-app **Component catalogue** (a lightweight Storybook-style reference) showing semantic status states, progress indicators, surface primitives and the identity palette.
+
+The catalogue and usage contract are documented in [docs/design-system/README.md](docs/design-system/README.md). It deliberately reuses Strata's self-dogfooded identity system: Forest Green `#1C381D`, Ink `#11181C`, Warm Cream `#FAF6EE`, Burgundy `#7D1416`, flat white surfaces and structural hairlines.
+
+The Human Contribution Map is a workflow evidence register, not an automated legal authorship or ownership assessment. Its statuses mean:
+- **Green / Verified:** every listed item is checked and marked reviewed by the creator.
+- **Amber / Unverified:** some evidence or an existing project artefact is present, but the checklist is incomplete or unreviewed.
+- **Red / Missing:** no evidence has been recorded for that area.
+- **Grey / Disputed:** the creator has flagged a conflict for human review.
+
+Project notes and checklist states are saved in browser local storage on the current device. This initial implementation does not upload evidence files or sync records across devices.
+
+---
+
+## UKIPO Source Library & Compliance Version Control
+
+The Contribution workspace includes an official-source library for UKIPO forms and guidance, WIPO classification references, relevant legislation and government policy reports.
+
+- Original official PDF files are preserved byte-for-byte and identified by SHA-256.
+- HTML-only source pages are preserved as retrieved HTML snapshots. Strata also creates a separate, checksum-addressed PDF rendering for convenient reading; it is explicitly labelled as a derived copy, never an official PDF.
+- Each source version records its canonical URL, retrieval time, redirect destination, HTTP metadata, checksum and review state.
+- PDF documents are rendered in-app with PDFium compiled to WebAssembly in a dedicated Web Worker.
+- Changed sources create candidate versions for human review. They do not silently update compliance rules or historical application reports.
+
+Run `bun run ukipo:sources:validate` to validate the manifest. To populate the archive locally, install Playwright Chromium with `bunx playwright install chromium`, then run `bun run ukipo:sources:sync`.
+
+See [the compliance upgrade specification](docs/ukipo/UKIPO_COMPLIANCE_UPGRADE_SPEC.md), [source library policy](docs/ukipo/SOURCE_LIBRARY_POLICY.md) and [source manifest](docs/ukipo/source-manifest.json).
+
+**Scope note:** this source library is the foundation for compliance version control. It does not by itself complete the trade mark/design validation engine or submit applications to UKIPO.
+
+---
+
 ## 4. Core Studio Modalities
 
 | Tab | Workspace | Key Capabilities |
