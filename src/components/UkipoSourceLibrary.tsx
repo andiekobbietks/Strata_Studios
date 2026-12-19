@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { WebWorkerEngine } from '@embedpdf/engines/worker';
 import sourceManifest from '../../docs/ukipo/source-manifest.json';
 
 type SourceItem = {
