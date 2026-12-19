@@ -12,6 +12,7 @@ Updated: 19 December 2026
 - A 45-class Nice index and edition metadata for NCL 13-2026.
 - A WIPO master-file download/archive script. It preserves the source ZIPs and produces an inventory.
 - A Strata Compliance Academy inside Brand Kit, with JavaScript fundamentals and TM3, DF2A, Nice 13 and fee tutorials.
+- Interactive TM3 and DF2A draft workbench: applicant fields, mark representation metadata, goods/services lines, illustration metadata, user inspection flags, publication/deferment choice, live validation reports and local SHA-256 fingerprinting. Uploaded file bytes are not sent or retained.
 - Driver.js tour for the Academy, inline code examples, answer checks and live calls to the TM3/DF2A validators and fee calculators.
 - Regression tests for key validator and fee-calculation boundaries.
 
