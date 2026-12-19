@@ -1,0 +1,38 @@
+name: UKIPO source archive refresh
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh-source-archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Archive official source versions
+        run: node scripts/sync-ukipo-sources.mjs
+      - name: Open review pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/ukipo-source-refresh
+          delete-branch: true
+          title: 'Refresh versioned UKIPO source archive'
+          commit-message: 'Archive updated official UKIPO and IP source versions'
+          body: |
+            Automated source refresh. New or changed source bytes are stored as immutable checksum-addressed versions.
+
+            **Review required:** compare candidate source versions and approve any compliance-rule changes separately. This PR does not activate new rule versions.
+          labels: |
+            ukipo
+            source-review
