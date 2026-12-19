@@ -74,20 +74,29 @@ for (const source of manifest.sources) {
       lastModified: response.headers.get('last-modified'),
       manifestVersion: manifest.schemaVersion,
       reviewStatus: 'candidate-review-required',
+      derivedPdf,
     };
     let existing = false;
     try { await access(filePath); existing = true; } catch {}
     results.push({ id: source.id, sha256, bytes: bytes.length, existing, finalUrl: response.url });
-    if (!checkOnly && !existing) {
+    if (!checkOnly) {
       await mkdir(versionDir, { recursive: true });
-      await writeFile(filePath, bytes);
-      await writeFile(path.join(versionDir, 'metadata.json'), JSON.stringify(metadata, null, 2) + '\n');
+      if (!existing) await writeFile(filePath, bytes);
+      const metadataPath = path.join(versionDir, 'metadata.json');
+      let firstRetrievedAt = metadata.retrievedAt;
+      try {
+        const previousMetadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+        firstRetrievedAt = previousMetadata.retrievedAt ?? firstRetrievedAt;
+      } catch {}
+      metadata.retrievedAt = firstRetrievedAt;
+      await writeFile(metadataPath, JSON.stringify(metadata, null, 2) + '\n');
     }
     if (!checkOnly) {
       const currentDir = path.join(outputRoot, source.id);
       await mkdir(currentDir, { recursive: true });
       await writeFile(path.join(currentDir, 'current.json'), JSON.stringify({
         sourceId: source.id, sha256, versionPath: '/' + path.relative(outputRoot, filePath).replaceAll(path.sep, '/'),
+        derivedPdfPath: derivedPdf ? '/' + path.relative(outputRoot, path.join(versionDir, derivedPdf.filename)).replaceAll(path.sep, '/') : null,
         metadataPath: '/' + path.relative(outputRoot, path.join(versionDir, 'metadata.json')).replaceAll(path.sep, '/'),
         reviewStatus: 'candidate-review-required',
       }, null, 2) + '\n');
