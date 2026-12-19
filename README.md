@@ -328,3 +328,10 @@ Image provenance checks are included in CI and can be run locally with `bun run 
 - **Security by Default:** All optional AI requests proxy strictly through `server.ts` using `process.env.GEMINI_API_KEY` with `store: false`, MIME validation, and payload limits. All user-uploaded SVGs are sanitized via `DOMPurify`, and Driver.js expandable popovers are constructed exclusively via safe DOM APIs (`createElement` + `textContent`) with zero `innerHTML` injection.
 - **Privacy on Export:** The Forensic EXIF Inspector flags embedded smartphone GPS coordinates and strips EXIF/GPS metadata automatically during canvas re-encoding for exported seamless wallpaper PNG tiles.
 - **Zero Lock-In Portability:** Every workspace state can be saved locally as a named Restore Point or exported as an open `.strata` ZIP archive (`manifest.json` + pure SVGs + TM3 metadata) that can be inspected or restored offline on any machine.
+
+
+## UKIPO compliance workbench
+
+The Brand Kit now includes a **Compliance Academy** with Driver.js guided tours and tutorials for JavaScript fundamentals, TM3 preparation, DF2A preparation, Nice Classification and effective-dated fee estimates. Typed TM3 and DF2A validators and candidate rule/fee version data live under src/utils/compliance/ and src/data/ukipo/.
+
+Implementation status and release blockers: [UKIPO compliance implementation status](docs/ukipo/COMPLIANCE_IMPLEMENTATION_STATUS.md). The NCL 13-2026 class index is present, but the complete accepted goods/services term list is not yet normalized or enabled; the official WIPO master-file import currently archives source files only. Do not treat this build as fully UKIPO-compliant or as a filing service.
