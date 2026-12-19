@@ -55,7 +55,8 @@ export const NICE13_EDITION='NCL 13-2026';
 export const NICE13_EFFECTIVE_FROM='2026-01-01';
 export const NICE13_WIPO_DOWNLOAD_BASE='https://www.wipo.int/classifications/data/nice/ITSupport_and_download_area/20260101/MasterFiles/';
 export const NICE13_IMPORT_REQUIRED_FILES=['ncl-20260101-classification_texts-20260715.zip','ncl-20260101-classification_top_structure-20250610.zip','ncl-20260101-classification_information_files-20251117.zip'];
-export const NICE13_TERMS:NiceTerm[]=(normalizedNcl13.terms??[]) as NiceTerm[];
-export const NICE13_DATA:NiceEditionData={edition:'NCL 13-2026',effectiveFrom:'2026-01-01',source:'WIPO',completeTerms:normalizedNcl13.completeTerms===true&&normalizedNcl13.reconciled===true,terms:NICE13_TERMS};
-export const NICE13_RECONCILIATION=(normalizedNcl13.reconciliation??null) as Nice13Reconciliation|null;
+const normalizedData=normalizedNcl13 as {completeTerms?:boolean;reconciled?:boolean;terms?:unknown[];reconciliation?:unknown};
+export const NICE13_TERMS:NiceTerm[]=(normalizedData.terms??[]) as NiceTerm[];
+export const NICE13_DATA:NiceEditionData={edition:'NCL 13-2026',effectiveFrom:'2026-01-01',source:'WIPO',completeTerms:normalizedData.completeTerms===true&&normalizedData.reconciled===true,terms:NICE13_TERMS};
+export const NICE13_RECONCILIATION=(normalizedData.reconciliation??null) as Nice13Reconciliation|null;
 export function searchNiceTerms(query:string,terms:NiceTerm[]=NICE13_TERMS){const q=query.trim().toLocaleLowerCase();if(q.length<2)return[];return terms.filter(t=>(!t.language||t.language==='en')&&t.term.toLocaleLowerCase().includes(q)).slice(0,100);}
