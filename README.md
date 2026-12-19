@@ -283,10 +283,13 @@ The repository includes the original findings report and two repeatable ways to 
 - [Image Provenance Audit](docs/IMAGE_PROVENANCE_AUDIT.md) — audit scope, four-commit history review, 47-raster inventory assessment, per-asset-group findings, metadata observations, duplicate/derivative analysis, limitations of the forensic engine, recommended provenance labels and register schema.
 - [Image Provenance ClickOps Runbook](docs/IMAGE_PROVENANCE_CLICKOPS.md) — step-by-step GitHub UI and desktop metadata-inspector procedure to review commits, inventory images, inspect EXIF/XMP/PDF metadata, compare duplicates, classify assets and preserve evidence without a terminal.
 - [Image Provenance Command-Line & AI-Assisted Runbook](docs/IMAGE_PROVENANCE_CLI_RUNBOOK.md) — Git history commands, Bash/macOS/Linux and Windows PowerShell inventory, ExifTool metadata extraction, file-format/dimension checks, SHA-256 duplicate detection, PDF inspection, optional Python inventory, safe AI-assisted analysis and a review-before-commit workflow.
+- [Image Provenance Registry & Review Policy](docs/IMAGE_PROVENANCE_REGISTRY.md) — typed origin/assessment register, evidence and rights requirements, badge-promotion rules, artwork lineage, regression checks and CI workflow.
 
 **Provenance policy:** JPEG/PNG/WebP format, photographic appearance, Git commit date, or missing EXIF does not prove camera capture or AI generation. Record origin type separately from evidence status, preserve unknowns as unknown, and never invent prompts, creators, licences or capture details. SHA-256 fingerprints file bytes; it does not establish authorship or capture history.
 
 ## 10. Testing, Portability & Security
+
+Image provenance checks are included in CI and can be run locally with `bun run lint`, `bun run test`, and `bun run build` (see `.github/workflows/quality.yml`).
 
 - **Security by Default:** All optional AI requests proxy strictly through `server.ts` using `process.env.GEMINI_API_KEY` with `store: false`, MIME validation, and payload limits. All user-uploaded SVGs are sanitized via `DOMPurify`, and Driver.js expandable popovers are constructed exclusively via safe DOM APIs (`createElement` + `textContent`) with zero `innerHTML` injection.
 - **Privacy on Export:** The Forensic EXIF Inspector flags embedded smartphone GPS coordinates and strips EXIF/GPS metadata automatically during canvas re-encoding for exported seamless wallpaper PNG tiles.

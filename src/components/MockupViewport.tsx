@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { BookOpen, Download, Move } from 'lucide-react';
 import type { BrandProfile } from '../data/brandProfiles';
+import { getMockupProvenanceRecord } from '../data/imageProvenance';
+import { ImageProvenanceBadge } from './ImageProvenanceBadge';
 import type {
   MockupPrintZoneId,
   MockupSceneId,
@@ -536,6 +538,13 @@ export function MockupViewport({
                   style={{ filter: activeZoneDef?.framingFilter }}
                   className="w-full h-full object-cover select-none pointer-events-none transition-[filter] duration-200"
                 />
+                <div className="pointer-events-none absolute top-3 right-3 z-20">
+                  <ImageProvenanceBadge
+                    kind={getMockupProvenanceRecord(activeScene).origin === 'generated-image'
+                      ? 'generated-mockup'
+                      : 'mockup'}
+                  />
+                </div>
 
                 {/* Garment Print Zone Badge */}
                 {activeZoneDef && (

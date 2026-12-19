@@ -35,6 +35,8 @@ import {
 } from '../utils/mockupWarpEngine';
 import { findUniversalMockupById } from '../utils/visualSemanticsEngine';
 import { StudioTooltip } from './StudioTooltip';
+import { ImageProvenanceBadge } from './ImageProvenanceBadge';
+import { getMockupProvenanceRecord } from '../data/imageProvenance';
 
 export type MockupInkMode = 'auto' | 'live' | 'gold' | 'cream' | 'ukipo';
 
@@ -226,6 +228,9 @@ export function MockupsPanel({
           </span>
         </div>
 
+        <p className="mb-2 text-[10px] leading-relaxed text-[#5A6570]">
+          Provenance is evidence-based: mock-up labels describe the asset&apos;s role, not its capture method. No scene in this picker is currently verified camera photography.
+        </p>
         <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-0.5" role="listbox" aria-label="Mockup scenes">
           {scenes.map((scene) => {
             const Icon = SCENE_ICONS[scene.id] ?? Shirt;
@@ -272,6 +277,14 @@ export function MockupsPanel({
                     <p className="text-[11px] text-[#5A6570] truncate mt-0.5">
                       {scene.subtitle}
                     </p>
+                    <div className="mt-1">
+                      <ImageProvenanceBadge
+                        compact
+                        kind={getMockupProvenanceRecord(scene.id).origin === 'generated-image'
+                          ? 'generated-mockup'
+                          : 'mockup'}
+                      />
+                    </div>
                   </div>
                 </button>
               </StudioTooltip>
