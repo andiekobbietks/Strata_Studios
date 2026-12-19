@@ -33,6 +33,3 @@ jobs:
             Automated source refresh. New or changed source bytes are stored as immutable checksum-addressed versions.
 
             **Review required:** compare candidate source versions and approve any compliance-rule changes separately. This PR does not activate new rule versions.
-          labels: |
-            ukipo
-            source-review
