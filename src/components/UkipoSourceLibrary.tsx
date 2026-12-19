@@ -21,6 +21,7 @@ type ArchivePointer = {
 };
 type PdfiumDocument = { pages: any[] };
 type SourceMetadata = { retrievedAt: string; finalUrl: string; contentType: string; etag?: string | null; lastModified?: string | null };
+type SyncReport = { runAt: string; totalSources: number; successfulSources: number; failedSources: Array<{ id: string; error: string }> };
 
 const sources = sourceManifest.sources as SourceItem[];
 
@@ -29,6 +30,7 @@ export function UkipoSourceLibrary() {
   const [archive, setArchive] = useState<ArchivePointer | null>(null);
   const [metadata, setMetadata] = useState<SourceMetadata | null>(null);
   const [zoom, setZoom] = useState(100);
+  const [syncReport, setSyncReport] = useState<SyncReport | null>(null);
   const [pageCount, setPageCount] = useState(0);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageImage, setPageImage] = useState('');
@@ -42,6 +44,14 @@ export function UkipoSourceLibrary() {
     () => sources.find((source) => source.id === selectedId) ?? sources[0],
     [selectedId],
   );
+
+  useEffect(() => {
+    fetch('/ukipo-sources/sync-report.json')
+      .then(async (response) => {
+        if (response.ok) setSyncReport(await response.json() as SyncReport);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,6 +162,12 @@ export function UkipoSourceLibrary() {
         <p className="mt-1 text-sm text-[#5A6570]">
           Official guidance, forms, legislation and classification references. Archived versions are checksum-addressed and never overwritten.
         </p>
+        {syncReport && (
+          <p className="mt-2 text-xs text-[#5A6570]">
+            Last source check: {new Date(syncReport.runAt).toLocaleString()} · {syncReport.successfulSources}/{syncReport.totalSources} sources archived
+            {syncReport.failedSources.length > 0 ? ' · review required for failed sources' : ' · no download failures reported'}
+          </p>
+        )}
       </div>
       <div className="grid lg:grid-cols-[300px_minmax(0,1fr)]">
         <aside className="border-b lg:border-b-0 lg:border-r border-[#E4E6E8] p-3 max-h-[420px] overflow-y-auto">
