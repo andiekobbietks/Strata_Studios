@@ -45,6 +45,7 @@ public/ukipo-sources/
     versions/
       <sha256>/
         source.html | source.pdf
+        derived-pdf/<pdf-sha256>.pdf  # HTML print rendition only
         metadata.json
     current.json
 docs/ukipo/
