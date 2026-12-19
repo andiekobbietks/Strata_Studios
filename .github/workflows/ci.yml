@@ -27,6 +27,8 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: Validate UKIPO source manifest
         run: npm run ukipo:sources:validate
+      - name: Unit tests
+        run: npm run test
       - name: Type-check
         run: npm run lint
       - name: Build
