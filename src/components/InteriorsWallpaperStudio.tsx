@@ -353,8 +353,6 @@ export function InteriorsWallpaperStudio({
   // Upload any new phone drawing (JPG, PNG, WebP, or PDF) -> immediate EXIF + local cleanup + layered vector!
   const handleUploadArtwork = useCallback(
     async (file: File) => {
-      setSourceProvenance('uploaded-source');
-      setRestorationProvenance('same-as-source');
       setAiError(null);
       setForensicsLoading(true);
       try {
@@ -367,7 +365,6 @@ export function InteriorsWallpaperStudio({
           hasRestoredMaster: true,
         });
         setForensics(report);
-        setOriginalSha256(report.sha256);
         setArtworkTitle(file.name.replace(/\.[^.]+$/, '') || 'Uploaded Hand Drawing');
 
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
@@ -375,7 +372,11 @@ export function InteriorsWallpaperStudio({
           const { renderAllPdfThumbnails } = await import('../utils/pdfRenderer');
           const rendered = await renderAllPdfThumbnails(buf, 1.4);
           const firstUrl = rendered.pages[0]?.thumbnailUrl;
+          if (!firstUrl) throw new Error('Could not render the uploaded PDF source page.');
           if (firstUrl) {
+            setSourceProvenance('uploaded-source');
+            setRestorationProvenance('same-as-source');
+            setOriginalSha256(report.sha256);
             setOriginalImageUrl(firstUrl);
             setRestoredImageUrl(firstUrl);
             setRestoredSha256(report.sha256);
@@ -389,6 +390,9 @@ export function InteriorsWallpaperStudio({
             reader.onerror = () => reject(new Error('Could not read uploaded file.'));
             reader.readAsDataURL(file);
           });
+          setSourceProvenance('uploaded-source');
+          setRestorationProvenance('same-as-source');
+          setOriginalSha256(report.sha256);
           setOriginalImageUrl(dataUrl);
           setRestoredImageUrl(dataUrl);
           setRestoredSha256(report.sha256);
