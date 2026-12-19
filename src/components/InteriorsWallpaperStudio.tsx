@@ -897,7 +897,7 @@ export function InteriorsWallpaperStudio({
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute top-3 right-3 z-20">
-                      <ImageProvenanceBadge kind="unverified-photo" />
+                      <ImageProvenanceBadge kind="unverified-source" />
                     </div>
 
                     {/* WALLPAPER OVERLAY — multiplied softly onto real room wall lighting */}
