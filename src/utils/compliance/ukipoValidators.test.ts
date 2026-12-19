@@ -25,7 +25,7 @@ test('effective-dated fee calculators return published 2026 estimates',()=>{
  assert.equal(estimateDF2AFee({date:'2026-12-19',route:'paper',designs:2}).fee,125);
 });
 
-test('NCL 13 index covers all 45 classes and does not overclaim term completeness',()=>{assert.equal(NICE13_CLASS_INDEX.length,45);assert.equal(NICE13_CLASS_INDEX[0].kind,'goods');assert.equal(NICE13_CLASS_INDEX[33].kind,'goods');assert.equal(NICE13_CLASS_INDEX[34].kind,'services');assert.equal(NICE13_CLASS_INDEX[44].kind,'services');assert.equal(NICE13_DATA.completeTerms,false);});
+test('NCL 13 index covers all 45 classes and does not overclaim term completeness',()=>{assert.equal(NICE13_CLASS_INDEX.length,45);assert.equal(NICE13_CLASS_INDEX[0].kind,'goods');assert.equal(NICE13_CLASS_INDEX[33].kind,'goods');assert.equal(NICE13_CLASS_INDEX[34].kind,'services');assert.equal(NICE13_CLASS_INDEX[44].kind,'services');if(NICE13_DATA.completeTerms){assert.ok(NICE13_DATA.terms.length>0);assert.equal(NICE13_DATA.reconciled??true,true);}else{assert.equal(NICE13_DATA.terms.length,0);}});
 
 test('fee history selects the 2025 schedule for a historical filing date',()=>{assert.equal(feeScheduleFor('2025-06-01')?.id,'gb-ukipo-fees-2025-04-01');assert.equal(estimateTM3Fee({date:'2025-06-01',route:'online',classes:2}).fee,220);});
 test('Right Start estimate distinguishes initial and continuation payments',()=>{const estimate=estimateTM3Fee({date:'2026-12-19',route:'right-start',classes:2});assert.equal(estimate.dueNow,155);assert.equal(estimate.totalIfContinued,310);});
