@@ -126,6 +126,12 @@ import { StudioGuideModal } from './components/StudioGuideModal';
 import { AboutStrataModal } from './components/AboutStrataModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
 import {
+  loadCustomShortcuts,
+  matchesShortcut,
+  type ShortcutBinding,
+  type StudioShortcutAction,
+} from './utils/keyboardShortcuts';
+import {
   TemplateMarketplaceHub,
   type GuestHubSubmission,
 } from './components/TemplateMarketplaceHub';
@@ -440,6 +446,9 @@ export default function App() {
   const [showStudioGuide, setShowStudioGuide] = useState(false);
   const [showAboutStrata, setShowAboutStrata] = useState(false);
   const [showKeyboardShortcutsModal, setShowKeyboardShortcutsModal] = useState(false);
+  const [customShortcuts, setCustomShortcuts] = useState<
+    Record<StudioShortcutAction, ShortcutBinding>
+  >(() => loadCustomShortcuts());
   const [pendingInteriorsTour, setPendingInteriorsTour] =
     useState<PendingInteriorsTourRequest | null>(null);
 
@@ -718,44 +727,70 @@ export default function App() {
       ) {
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+
+      // Check configured Undo shortcut
+      if (matchesShortcut(e, customShortcuts.undo)) {
         e.preventDefault();
-        if (e.shiftKey) {
-          handleRedo();
-        } else {
-          handleUndo();
-        }
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        handleUndo();
+        return;
+      }
+
+      // Check configured Redo shortcut
+      if (matchesShortcut(e, customShortcuts.redo)) {
         e.preventDefault();
         handleRedo();
-      } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (e.key === '1') {
-          e.preventDefault();
-          setAspectRatio('1:1');
-        } else if (e.key === '2') {
-          e.preventDefault();
-          setAspectRatio('9:16');
-        } else if (e.key === '3') {
-          e.preventDefault();
-          setAspectRatio('16:9');
-        } else if (e.key === '4') {
-          e.preventDefault();
-          setAspectRatio('4:5');
-        } else if (e.key === '5') {
-          e.preventDefault();
-          setAspectRatio('3:4');
-        } else if (e.key === '6') {
-          e.preventDefault();
-          setAspectRatio('4:3');
-        } else if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-          e.preventDefault();
-          setShowKeyboardShortcutsModal((prev) => !prev);
-        }
+        return;
+      }
+
+      // Secondary standard Redo fallback (Ctrl+Y / Cmd+Y)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+
+      // Check configured cropping presets
+      if (matchesShortcut(e, customShortcuts.crop1_1)) {
+        e.preventDefault();
+        setAspectRatio('1:1');
+        return;
+      }
+      if (matchesShortcut(e, customShortcuts.crop9_16)) {
+        e.preventDefault();
+        setAspectRatio('9:16');
+        return;
+      }
+      if (matchesShortcut(e, customShortcuts.crop16_9)) {
+        e.preventDefault();
+        setAspectRatio('16:9');
+        return;
+      }
+      if (matchesShortcut(e, customShortcuts.crop4_5)) {
+        e.preventDefault();
+        setAspectRatio('4:5');
+        return;
+      }
+      if (matchesShortcut(e, customShortcuts.crop3_4)) {
+        e.preventDefault();
+        setAspectRatio('3:4');
+        return;
+      }
+      if (matchesShortcut(e, customShortcuts.crop4_3)) {
+        e.preventDefault();
+        setAspectRatio('4:3');
+        return;
+      }
+
+      // Toggle cheat sheet (? or Shift+/)
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setShowKeyboardShortcutsModal((prev) => !prev);
+        return;
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, setAspectRatio]);
+  }, [handleUndo, handleRedo, setAspectRatio, customShortcuts]);
 
   // Switch active brand demo cleanly
   const handleSelectBrand = useCallback(
@@ -2450,6 +2485,8 @@ export default function App() {
           prompt={prompt}
           aspectRatio={aspectRatio}
           isGenerating={isGenerating}
+          shortcuts={customShortcuts}
+          onOpenShortcuts={() => setShowKeyboardShortcutsModal(true)}
           onChangePdfSourceMode={(mode) => {
             setPdfSourceMode(mode);
             setCustomSourceName(null);
@@ -2923,7 +2960,9 @@ export default function App() {
 
       <KeyboardShortcutsModal
         open={showKeyboardShortcutsModal}
+        shortcuts={customShortcuts}
         onClose={() => setShowKeyboardShortcutsModal(false)}
+        onUpdateShortcuts={setCustomShortcuts}
       />
 
       <OfflineIndicator />

@@ -12,6 +12,7 @@ import type { BrandProfile } from '../data/brandProfiles';
 import type { EditionPresetId } from '../data/nostalgiaCrest';
 import type { RenderedPdfPage } from '../utils/pdfRenderer';
 import { StudioTooltip } from './StudioTooltip';
+import type { ShortcutBinding, StudioShortcutAction } from '../utils/keyboardShortcuts';
 
 export type PdfSourceMode = 'ukipo-pack' | 'site-reference';
 
@@ -27,6 +28,8 @@ interface PdfSheetsPanelProps {
   prompt: string;
   aspectRatio: string;
   isGenerating: 'svg' | 'raster' | 'cutout' | null;
+  shortcuts?: Record<StudioShortcutAction, ShortcutBinding>;
+  onOpenShortcuts?: () => void;
   onChangePdfSourceMode: (mode: PdfSourceMode) => void;
   onSelectPage: (pageNumber: number) => void;
   onLoadSheetPreset: (presetId: EditionPresetId) => void;
@@ -51,6 +54,8 @@ export function PdfSheetsPanel({
   prompt,
   aspectRatio,
   isGenerating,
+  shortcuts,
+  onOpenShortcuts,
   onChangePdfSourceMode,
   onSelectPage,
   onLoadSheetPreset,
@@ -155,8 +160,27 @@ export function PdfSheetsPanel({
           </select>
         </div>
         <div className="text-[10px] text-[#5A6570] flex items-center justify-between px-0.5">
-          <span>Preset shortcut: <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">1</kbd>-<kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">6</kbd></span>
-          <span>Undo <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">Ctrl+Z</kbd> · Redo <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">Ctrl+Y</kbd></span>
+          <span>
+            Preset shortcuts:{' '}
+            <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono font-semibold text-[#11181C]">
+              {shortcuts?.crop1_1.key ?? '1'}
+            </kbd>
+            -
+            <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono font-semibold text-[#11181C]">
+              {shortcuts?.crop4_3.key ?? '6'}
+            </kbd>
+          </span>
+          {onOpenShortcuts ? (
+            <button
+              type="button"
+              onClick={onOpenShortcuts}
+              className="text-[#1D4ED8] hover:underline font-medium"
+            >
+              Customize Keys
+            </button>
+          ) : (
+            <span>Undo <kbd className="px-1 py-0.5 bg-[#E4E6E8] rounded font-mono">Ctrl+Z</kbd></span>
+          )}
         </div>
 
         <div className="space-y-1.5 pt-0.5">

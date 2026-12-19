@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -15,7 +15,9 @@ import {
   Unlock,
   Layers,
   RotateCcw,
+  Search,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type { BrandProfile } from '../data/brandProfiles';
 import type { EditionPresetId, SpotPlateId } from '../data/nostalgiaCrest';
@@ -77,7 +79,24 @@ export function LayerStackPanel({
         : [];
   const [dragVisualIdx, setDragVisualIdx] = useState<number | null>(null);
   const [dropVisualIdx, setDropVisualIdx] = useState<number | null>(null);
+  const [layerFilter, setLayerFilter] = useState<string>('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const displayLayers = [...layers].reverse();
+  const filteredLayers = useMemo(() => {
+    const q = layerFilter.trim().toLowerCase();
+    if (!q) return displayLayers;
+    return displayLayers.filter(
+      (l) =>
+        l.label.toLowerCase().includes(q) ||
+        l.id.toLowerCase().includes(q) ||
+        Boolean(l.plateTag && l.plateTag.toLowerCase().includes(q))
+    );
+  }, [displayLayers, layerFilter]);
+
+  const handleClearSearch = () => {
+    setLayerFilter('');
+    searchInputRef.current?.focus();
+  };
   const visibleCount = layers.filter((l) => l.visible).length;
   const spotPlates = brand.spotPlates;
   const activePlateObj = spotPlates.find((p) => p.id === settings.activePlate);
@@ -256,6 +275,57 @@ export function LayerStackPanel({
           </div>
         </div>
 
+        {/* Quick-Search Filter for Layers */}
+        <div className="relative">
+          <Search
+            className="w-3.5 h-3.5 text-[#68737D] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            ref={searchInputRef}
+            type="search"
+            value={layerFilter}
+            onChange={(e) => setLayerFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                handleClearSearch();
+              }
+            }}
+            placeholder="Filter layers by name..."
+            aria-label="Filter vector layers by name"
+            data-testid="layer-search-input"
+            className="w-full h-8 pl-8 pr-8 py-1 text-xs bg-[#F8F9FA] border border-[#D8DCE0] rounded-md text-[#11181C] placeholder:text-[#8C96A0] focus:outline-none focus:border-[#11181C] [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+          />
+          {layerFilter.length > 0 && (
+            <button
+              type="button"
+              data-testid="clear-layer-search-btn"
+              onClick={handleClearSearch}
+              aria-label="Clear layer search query"
+              title="Clear search query (Esc)"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full text-[#68737D] hover:text-[#11181C] hover:bg-[#E4E6E8] transition-colors"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {layerFilter.trim() && (
+          <div className="flex items-center justify-between text-[11px] text-[#5A6570] px-0.5">
+            <span>
+              Showing {filteredLayers.length} of {layers.length} layers
+            </span>
+            <button
+              type="button"
+              onClick={() => setLayerFilter('')}
+              className="text-[#1D4ED8] hover:underline"
+            >
+              Show all
+            </button>
+          </div>
+        )}
+
         {/* Compact Alignment Toolbar (single layer -> artboard, multi-select -> selection bounds) */}
         {onAlignSelected && effectiveSelectedIds.length > 0 && (
           <div
@@ -312,8 +382,22 @@ export function LayerStackPanel({
             <Layers className="w-5 h-5 mx-auto mb-2 text-[#9AA3AC]" aria-hidden="true" />
             No editable &lt;g&gt; layers detected in the current SVG.
           </div>
+        ) : filteredLayers.length === 0 ? (
+          <div className="p-6 text-center text-xs text-[#68737D] space-y-2">
+            <Layers className="w-5 h-5 mx-auto text-[#9AA3AC]" aria-hidden="true" />
+            <p>No vector layers match &quot;{layerFilter}&quot;</p>
+            <button
+              type="button"
+              data-testid="clear-layer-filter-btn"
+              onClick={() => setLayerFilter('')}
+              className="px-2.5 py-1 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] rounded border border-[#BFDBFE] transition-colors"
+            >
+              Clear Filter
+            </button>
+          </div>
         ) : (
-          displayLayers.map((layer, visualIndex) => {
+          filteredLayers.map((layer) => {
+            const visualIndex = displayLayers.findIndex((l) => l.id === layer.id);
             const isSelected = effectiveSelectedIds.includes(layer.id);
             const isTop = visualIndex === 0;
             const isBottom = visualIndex === displayLayers.length - 1;
