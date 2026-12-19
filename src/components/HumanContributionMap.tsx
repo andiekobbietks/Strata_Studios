@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, Check, ChevronDown, CircleHelp, FileText, Fingerprint, Layers3, Palette, PencilRuler, ShieldAlert, Sparkles, Type, WandSparkles } from 'lucide-react';
+import { ChevronDown, CircleHelp, FileText, Fingerprint, Layers3, Palette, PencilRuler, ShieldAlert, Sparkles, Type, WandSparkles } from 'lucide-react';
 import { STATUS_META, type StrataStatus } from '../data/designTokens';
 import { SectionEyebrow, StatusPill, StrataPanel, StrataProgress } from './ui/StrataPrimitives';
+import { DesignSystemCatalogue } from './DesignSystemCatalogue';
 
 type ContributionSection = {
   id: string;
@@ -56,6 +57,7 @@ export function HumanContributionMap({ brandId, brandName, accentHex = '#1C381D'
   const [records, setRecords] = useState<ProjectRecord>(() => loadRecords(brandId));
   const [expandedId, setExpandedId] = useState<string | null>('direction');
   const [filter, setFilter] = useState<'all' | StrataStatus>('all');
+  const [showCatalogue, setShowCatalogue] = useState(false);
 
   useEffect(() => { setRecords(loadRecords(brandId)); setExpandedId('direction'); }, [brandId]);
   useEffect(() => {
@@ -87,9 +89,12 @@ export function HumanContributionMap({ brandId, brandName, accentHex = '#1C381D'
             <h1 className="font-display text-3xl font-semibold tracking-tight text-[#11181C] md:text-4xl">Human Contribution Map</h1>
             <p className="text-sm leading-6 text-[#5A6570]">A live evidence map for human decisions, AI-assisted material, later edits and the records still needed for <strong className="font-semibold text-[#11181C]">{brandName}</strong>.</p>
           </div>
-          <div className="flex items-center gap-2 rounded-md border border-[#D8DCE0] bg-white px-3 py-2 text-xs text-[#5A6570]">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setShowCatalogue(true)} className="min-h-10 rounded-md border border-[#D8DCE0] bg-white px-3 py-2 text-xs font-semibold text-[#11181C] hover:bg-[#F7F6F2]">Component catalogue</button>
+            <div className="flex items-center gap-2 rounded-md border border-[#D8DCE0] bg-white px-3 py-2 text-xs text-[#5A6570]">
             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: accentHex }} />
             Project record · saved on this device
+            </div>
           </div>
         </header>
 
@@ -166,6 +171,7 @@ export function HumanContributionMap({ brandId, brandName, accentHex = '#1C381D'
           <p><strong className="text-[#11181C]">Important distinction.</strong> Strata records what a creator says they did and what supporting material is attached. It cannot independently prove identity, originality, legal authorship or copyright ownership. A green status means the checklist is complete and marked reviewed—not that a legal claim has been validated.</p>
         </div>
       </div>
+      {showCatalogue && <DesignSystemCatalogue onClose={() => setShowCatalogue(false)} />}
     </main>
   );
 }
