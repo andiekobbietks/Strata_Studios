@@ -13,7 +13,7 @@ export function validateTM3(app:TM3Application){
  const goodsOk=app.goodsServices.length>0&&!malformed;
  checks.push(makeCheck('TM3-CLASS-001','Goods and services schedule',goodsOk?'review':'block',goodsOk?'Captured '+app.goodsServices.length+' wording item(s) across '+classes.size+' class(es). Verify exact wording and scope using the official search.':'Add exact goods/services wording and a valid Nice class (1–45). A class heading alone is not a specification.',['ukipo-trade-mark-classification','ukipo-trade-mark-manual-classification','nice-classification-13-2026']));
  checks.push(makeCheck('TM3-CLASS-002','Classification edition',app.niceVersion==='NCL 13-2026'?'pass':'block',app.niceVersion==='NCL 13-2026'?'Tagged to NCL 13-2026; confirm edition effective on filing date.':'Select the correct Nice edition for the filing date.',['nice-classification-13-2026']));
- const normalizeTerm=(value:string)=>value.trim().replace(/\\s+/g,' ').toLocaleLowerCase('en-GB');
+ const normalizeTerm=(value:string)=>value.trim().replace(/\s+/g,' ').toLocaleLowerCase('en-GB');
  const termChecks=app.goodsServices.map(item=>{const matches=NICE13_TERMS.filter(term=>(!term.language||term.language==='en')&&normalizeTerm(term.term)===normalizeTerm(item.wording));return{item,matches,correctClass:matches.some(term=>term.classNumber===item.classNumber)};});
  const exactCount=termChecks.filter(x=>x.correctClass).length;
  const wrongClassCount=termChecks.filter(x=>x.matches.length>0&&!x.correctClass).length;
