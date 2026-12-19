@@ -13,8 +13,9 @@
     "ukipo:sources:sync": "node scripts/sync-ukipo-sources.mjs",
     "ukipo:sources:check": "node scripts/sync-ukipo-sources.mjs --check",
     "ukipo:sources:validate": "node scripts/validate-ukipo-manifest.mjs",
-    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx src/utils/compliance/ukipoValidators.test.ts",
-    "ukipo:nice13:import": "node scripts/import-nice13-wipo.mjs"
+    "test": "tsx --test src/data/imageProvenance.test.ts src/components/ImageProvenanceBadge.test.tsx src/utils/compliance/ukipoValidators.test.ts && python3 scripts/test_normalize_nice13.py",
+    "ukipo:nice13:import": "node scripts/import-nice13-wipo.mjs",
+    "ukipo:nice13:test": "python3 scripts/test_normalize_nice13.py"
   },
   "dependencies": {
     "@google/genai": "^3.11.1",
