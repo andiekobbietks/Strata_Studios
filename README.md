@@ -11,6 +11,7 @@ Strata Studio is a mobile-first Progressive Web App (PWA) and desktop creative p
 1. [Quick Start](#1-quick-start)
 2. [Environment Variables & Offline-First Architecture](#2-environment-variables--offline-first-architecture)
 3. [Design Constitution & Cognitive-Science UX Principles](#3-design-constitution--cognitive-science-ux-principles)
+   - [UI System & Component Catalogue](#ui-system--component-catalogue)
 4. [Core Studio Modalities](#4-core-studio-modalities)
 5. [Universal 3-Level Societal Tooltip & Personal Guide Library](#5-universal-3-level-societal-tooltip--personal-guide-library)
 6. [Complete Artifacts & Personal Library Inventory](#6-complete-artifacts--personal-library-inventory)
@@ -88,11 +89,27 @@ Copy `.env.example` to `.env` if running locally outside AI Studio:
 Strata Studio is engineered around established HCI, cognitive psychology, and editorial craft literature:
 
 - **Strict Zero-Gradient Surface Discipline:** Pure flat architectural surfaces, sharp `1px` structural hairlines, and high-contrast typography—never decorative CSS gradients or neon glow clutter.
-- **Cognitive Load Theory (Sweller) & Hick's Law:** Navigation is bounded to 6 top-level workspace tabs and `<= 4` sub-tabs per modality, minimizing extraneous choice paralysis.
+- **Cognitive Load Theory (Sweller) & Hick's Law:** Navigation is grouped into bounded workspace areas and `<= 4` sub-tabs per modality, minimizing extraneous choice paralysis.
 - **Progressive Disclosure (Nielsen):** Complex print, legal, and forensic controls stay cleanly tucked behind expandable accordions, pinned tooltips, and a **3-Level Societal Audience Switcher** (`Everyday & Starter` · `Brand Builder & Business` · `Pro Agency, Legal & Print`).
 - **Dual Coding (Paivio):** Every technical metric (repeat dimensions, safe-zone frames, Pantone swatches, Before/After fidelity, UK OOH viewing distances) pairs visual proof directly with plain-language or specialist copy.
 - **Fitts's Law & Mobile-First PWA Ergonomics:** Primary touch targets enforce `>= 40–44px` height, mobile navigation sits in the thumb-zone bottom bar (`60px`), and `vite-plugin-pwa` caches studio assets for offline use.
 - **Peak-End Rule (Kahneman):** Export workflows culminate in crisp confirmation states, downloadable archival PDFs, and portable `.strata` checkpoints.
+
+---
+
+## UI System & Component Catalogue
+
+Strata's reusable interface foundations live in `src/data/designTokens.ts` and `src/components/ui/StrataPrimitives.tsx`. The Contribution workspace includes an in-app **Component catalogue** (a lightweight Storybook-style reference) showing semantic status states, progress indicators, surface primitives and the identity palette.
+
+The catalogue and usage contract are documented in [docs/design-system/README.md](docs/design-system/README.md). It deliberately reuses Strata's self-dogfooded identity system: Forest Green `#1C381D`, Ink `#11181C`, Warm Cream `#FAF6EE`, Burgundy `#7D1416`, flat white surfaces and structural hairlines.
+
+The Human Contribution Map is a workflow evidence register, not an automated legal authorship or ownership assessment. Its statuses mean:
+- **Green / Verified:** every listed item is checked and marked reviewed by the creator.
+- **Amber / Unverified:** some evidence or an existing project artefact is present, but the checklist is incomplete or unreviewed.
+- **Red / Missing:** no evidence has been recorded for that area.
+- **Grey / Disputed:** the creator has flagged a conflict for human review.
+
+Project notes and checklist states are saved in browser local storage on the current device. This initial implementation does not upload evidence files or sync records across devices.
 
 ---
 
@@ -106,6 +123,7 @@ Strata Studio is engineered around established HCI, cognitive psychology, and ed
 | **Mockups** | `MockupViewport.tsx`, `UkOohGuideMenu.tsx`, `Mockup3DViewport.tsx` | Interactive drag/zoom compositing across 20 HD scenes (Men's/Women's Techwear, Bags, Hardware, Heritage Retail, Editorial, Creative Plug Web Replica, and **6 authentic UK Billboards & London Transit formats**) plus Three.js 3D preview and Route UK safe-zone overlays. |
 | **Brand Kit** | `BrandKitViewport.tsx`, `PaletteSwatchTooltip.tsx`, `UkipoPreflightHubView.tsx` | Interactive **Pantone PMS Coated + CMYK** swatch tooltips (hover + click-to-pin), WCAG AA/AAA & FOGRA39 TAC preflight checks, 4 black spot-separation films, editable UKIPO TM3 Nice Classes with superscript footnotes (`¹–⁶`), Brand Guidelines PDF, and bulk ZIP export. |
 | **PDF Sheets** | `PdfSheetsPanel.tsx` | Live 9-sheet PDF renderer, server-side cubic Bezier PDF path extraction (`1,186` exact paths on Nostalgia D'Italia), and optional Nano Banana 3 layered SVG/RGBA/cutout tools. |
+| **Contribution** | `HumanContributionMap.tsx` | Traffic-light human contribution evidence map, locally saved checklists, missing/unverified/disputed states, and a live component catalogue. |
 
 ---
 
