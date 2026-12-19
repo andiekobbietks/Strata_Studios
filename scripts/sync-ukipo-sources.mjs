@@ -111,6 +111,17 @@ for (const source of manifest.sources) {
 }
 
 const failed = results.filter((item) => item.error);
+if (!checkOnly) {
+  await mkdir(outputRoot, { recursive: true });
+  await writeFile(path.join(outputRoot, 'sync-report.json'), JSON.stringify({
+    runAt: new Date().toISOString(),
+    manifestVersion: manifest.schemaVersion,
+    totalSources: results.length,
+    successfulSources: results.length - failed.length,
+    failedSources: failed,
+    reviewStatus: 'candidate-review-required',
+  }, null, 2) + '\\n');
+}
 console.log(`\n${results.length - failed.length}/${results.length} sources fetched successfully.`);
 if (failed.length) process.exitCode = 1;
 if (checkOnly) console.log('Check-only mode: no archive files were written.');
