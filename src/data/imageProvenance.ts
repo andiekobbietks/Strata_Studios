@@ -103,7 +103,7 @@ export function isVerifiedPhotography(record: ImageProvenanceRecord): boolean {
     record.rights === 'documented' &&
     Boolean(record.sourceCreator?.trim()) &&
     Boolean(record.sourceReference?.trim()) &&
-    record.evidence.length > 0;
+    record.evidence.some((item) => Boolean(item.trim()));
 }
 
 export function canLabelAiRestored(record: ImageProvenanceRecord): boolean {
@@ -111,5 +111,5 @@ export function canLabelAiRestored(record: ImageProvenanceRecord): boolean {
     record.assessment !== 'unverified' &&
     Boolean(record.toolOrModel?.trim()) &&
     Boolean(record.parentAssetId) &&
-    Boolean(record.sha256);
+    Boolean(record.sha256 && /^[a-f0-9]{64}$/i.test(record.sha256));
 }
