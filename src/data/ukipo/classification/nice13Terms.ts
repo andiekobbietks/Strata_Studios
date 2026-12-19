@@ -1,6 +1,7 @@
 import normalizedNcl13 from './nice13-2026.terms.json';
 export interface NiceTerm{term:string;classNumber:number;basicNumber?:string;type:'goods'|'services';status:'official'|'custom';language?:string;isSynonym?:boolean;sortExpression?:string;alternateSortExpressions?:string[];}
 export interface NiceEditionData{edition:'NCL 13-2026';effectiveFrom:'2026-01-01';source:'WIPO';completeTerms:boolean;terms:NiceTerm[];}
+export interface Nice13Reconciliation{reconciled:boolean;taxonomyBasicNumbers:number;languages:string[];sourceChecksums:Array<{name:string;sha256:string;bytes:number;url:string}>;termRecords:number;masterTerms:number;synonymTerms:number;}
 export const NICE13_CLASS_HEADINGS=[
 'Chemicals for use in industry, science and photography, as well as in agriculture, horticulture and forestry; unprocessed artificial resins, unprocessed plastics; fire extinguishing and fire prevention compositions; tempering and soldering preparations; substances for tanning animal skins and hides; adhesives for use in industry; putties and other paste fillers; compost, manures, fertilizers; biological preparations for use in industry and science.',
 'Paints, varnishes, lacquers; preservatives against rust and against deterioration of wood; colorants, dyes; inks for printing, marking and engraving; raw natural resins; metals in foil and powder form for use in painting, decorating, printing and art.',
@@ -56,5 +57,5 @@ export const NICE13_WIPO_DOWNLOAD_BASE='https://www.wipo.int/classifications/dat
 export const NICE13_IMPORT_REQUIRED_FILES=['ncl-20260101-classification_texts-20260715.zip','ncl-20260101-classification_top_structure-20250610.zip','ncl-20260101-classification_information_files-20251117.zip'];
 export const NICE13_TERMS:NiceTerm[]=(normalizedNcl13.terms??[]) as NiceTerm[];
 export const NICE13_DATA:NiceEditionData={edition:'NCL 13-2026',effectiveFrom:'2026-01-01',source:'WIPO',completeTerms:normalizedNcl13.completeTerms===true&&normalizedNcl13.reconciled===true,terms:NICE13_TERMS};
-export const NICE13_RECONCILIATION=normalizedNcl13.reconciliation??null;
+export const NICE13_RECONCILIATION=(normalizedNcl13.reconciliation??null) as Nice13Reconciliation|null;
 export function searchNiceTerms(query:string,terms:NiceTerm[]=NICE13_TERMS){const q=query.trim().toLocaleLowerCase();if(q.length<2)return[];return terms.filter(t=>(!t.language||t.language==='en')&&t.term.toLocaleLowerCase().includes(q)).slice(0,100);}
