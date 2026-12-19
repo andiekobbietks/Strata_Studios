@@ -1,6 +1,9 @@
 name: UKIPO source archive refresh
 
 on:
+  push:
+    branches:
+      - feat/ukipo-source-library
   workflow_dispatch:
   schedule:
     - cron: '23 5 * * 1'
@@ -32,6 +35,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: automation/ukipo-source-refresh
+          base: feat/ukipo-source-library
           delete-branch: true
           title: 'Refresh versioned UKIPO source archive'
           commit-message: 'Archive updated official UKIPO and IP source versions'
