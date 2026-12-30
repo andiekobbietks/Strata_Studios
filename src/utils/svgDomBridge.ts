@@ -1,12 +1,21 @@
 import DOMPurify from 'dompurify';
 import {
+  formatSvgBlendModeStyle,
   formatSvgTransform,
   humanizeLayerId,
+  normalizeLayerBlendMode,
   type CanvasRenderSettings,
   type PlateTag,
   type SvgLayerItem,
   type SvgTextItem,
 } from './svgLayerEngine';
+import {
+  computeLiveTextPlacement,
+  computeStrayFleckIndices,
+  estimatePathBoundsFromD,
+  mergePathBounds,
+  type LiveTextReplacementOptions,
+} from './vectorCleanup';
 
 export interface ParsedSvgDocument {
   sanitizedSvg: string;
@@ -40,6 +49,7 @@ export function sanitizeSvgMarkup(rawSvg: string): string {
       'data-strata-selected',
       'fill-rule',
       'vector-effect',
+      'style',
       'href',
       'xlink:href',
     ],
@@ -143,6 +153,9 @@ export function parseEditableSvgDocument(rawSvg: string): ParsedSvgDocument {
 
     const rawOpacity = g.getAttribute('opacity');
     const parsedOpacity = rawOpacity ? parseFloat(rawOpacity) : 1;
+    const rawStyle = g.getAttribute('style') || '';
+    const blendMatch = rawStyle.match(/mix-blend-mode\s*:\s*([a-z-]+)/i);
+    const parsedBlendMode = normalizeLayerBlendMode(blendMatch?.[1]);
 
     layers.push({
       id,
@@ -150,6 +163,7 @@ export function parseEditableSvgDocument(rawSvg: string): ParsedSvgDocument {
       visible: g.getAttribute('display') !== 'none',
       locked: false,
       opacity: Number.isFinite(parsedOpacity) ? Math.min(1, Math.max(0, parsedOpacity)) : 1,
+      ...(parsedBlendMode !== 'normal' ? { blendMode: parsedBlendMode } : {}),
       fillOverride: null,
       strokeOverride: null,
       pathCount: shapeCount,
@@ -298,6 +312,13 @@ export function buildCompiledSvg(
     }
 
     el.setAttribute('opacity', String(layer.opacity));
+
+    const blendStyle = formatSvgBlendModeStyle(layer.blendMode);
+    if (blendStyle) {
+      el.setAttribute('style', blendStyle);
+    } else {
+      el.removeAttribute('style');
+    }
 
     const transformStr = formatSvgTransform(layer.transform, vbCenterX, vbCenterY);
     if (transformStr) {
@@ -564,6 +585,8 @@ export function syncLiveSvgElement(
     el.setAttribute('aria-hidden', nextHidden ? 'true' : 'false');
     el.style.setProperty('--layer-opacity', String(layer.opacity));
     el.style.setProperty('--layer-stagger', `${staggerMs}ms`);
+    const liveBlend = normalizeLayerBlendMode(layer.blendMode);
+    el.style.mixBlendMode = liveBlend === 'normal' ? '' : liveBlend;
 
     const transformStr = formatSvgTransform(layer.transform, vbCenterX, vbCenterY);
     if (transformStr) {
@@ -631,4 +654,503 @@ export function syncLiveSvgElement(
   });
 }
 
+/**
+ * Permanently removes the given <g id="..."> layer nodes from the sanitized base SVG document.
+ */
+export function removeSvgGroupsByIds(
+  baseSanitizedSvg: string,
+  layerIds: string[]
+): string {
+  if (layerIds.length === 0) return baseSanitizedSvg;
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(baseSanitizedSvg, 'image/svg+xml');
+  const svg = doc.querySelector('svg');
+  if (!svg) return baseSanitizedSvg;
 
+  const targetSet = new Set(layerIds);
+  Array.from(svg.children).forEach((child) => {
+    if (child.tagName.toLowerCase() === 'g') {
+      const id = child.getAttribute('id') || '';
+      if (targetSet.has(id)) {
+        svg.removeChild(child);
+      }
+    }
+  });
+
+  const serializer = new XMLSerializer();
+  return sanitizeSvgMarkup(serializer.serializeToString(svg));
+}
+
+/**
+ * Breaks apart a multi-shape <g> layer into individually selectable and removable <g> layers
+ * (one per child shape), preserving z-order, plate tags, fills, strokes, and opacity.
+ */
+export function splitSvgLayerIntoIndividualLayers(
+  baseSanitizedSvg: string,
+  layerId: string,
+  layers: SvgLayerItem[]
+): {
+  nextBaseSvg: string;
+  nextLayers: SvgLayerItem[];
+  createdIds: string[];
+} {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(baseSanitizedSvg, 'image/svg+xml');
+  const svg = doc.querySelector('svg');
+  if (!svg) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, createdIds: [] };
+  }
+
+  const targetGroup = Array.from(svg.children).find(
+    (el) => el.tagName.toLowerCase() === 'g' && el.getAttribute('id') === layerId
+  );
+  const sourceLayer = layers.find((l) => l.id === layerId);
+  if (!targetGroup || !sourceLayer) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, createdIds: [] };
+  }
+
+  const childShapes = Array.from(targetGroup.children).filter((el) =>
+    ['path', 'circle', 'rect', 'ellipse', 'polygon', 'polyline', 'line'].includes(
+      el.tagName.toLowerCase()
+    )
+  );
+  if (childShapes.length <= 1) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, createdIds: [] };
+  }
+
+  const existingIds = new Set(layers.map((l) => l.id));
+  const createdLayers: SvgLayerItem[] = [];
+  const createdIds: string[] = [];
+  const cleanBaseLabel = sourceLayer.label.replace(/\s*\(\d+\)\s*$/, '').trim();
+
+  childShapes.forEach((shape, idx) => {
+    let partId = `${layerId}-item-${idx + 1}`;
+    let bump = idx + 1;
+    while (existingIds.has(partId)) {
+      bump++;
+      partId = `${layerId}-item-${bump}`;
+    }
+    existingIds.add(partId);
+
+    const partGroup = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+    partGroup.setAttribute('id', partId);
+    const partLabel = `${cleanBaseLabel} · Shape ${idx + 1}`;
+    partGroup.setAttribute('data-layer-label', partLabel);
+    partGroup.setAttribute('data-plate', sourceLayer.plateTag);
+
+    const cloned = shape.cloneNode(true) as Element;
+    // Inherit group-level fill/stroke if child relied on parent inheritance
+    if (!cloned.getAttribute('fill') && targetGroup.getAttribute('fill')) {
+      cloned.setAttribute('fill', targetGroup.getAttribute('fill')!);
+    }
+    if (!cloned.getAttribute('stroke') && targetGroup.getAttribute('stroke')) {
+      cloned.setAttribute('stroke', targetGroup.getAttribute('stroke')!);
+    }
+    if (!cloned.getAttribute('fill-rule') && targetGroup.getAttribute('fill-rule')) {
+      cloned.setAttribute('fill-rule', targetGroup.getAttribute('fill-rule')!);
+    }
+    partGroup.appendChild(cloned);
+    svg.insertBefore(partGroup, targetGroup);
+
+    createdIds.push(partId);
+    createdLayers.push({
+      ...sourceLayer,
+      id: partId,
+      label: partLabel,
+      pathCount: 1,
+      textCount: 0,
+    });
+  });
+
+  svg.removeChild(targetGroup);
+
+  const sourceIdx = layers.findIndex((l) => l.id === layerId);
+  const nextLayers = [
+    ...layers.slice(0, sourceIdx),
+    ...createdLayers,
+    ...layers.slice(sourceIdx + 1),
+  ];
+
+  const serializer = new XMLSerializer();
+  return {
+    nextBaseSvg: sanitizeSvgMarkup(serializer.serializeToString(svg)),
+    nextLayers,
+    createdIds,
+  };
+}
+
+export interface StandaloneLayerSvgExportItem {
+  layerId: string;
+  label: string;
+  filename: string;
+  svg: string;
+}
+
+/**
+ * Compiles a single `<g>` layer into a complete, standalone, sanitized `.svg` document
+ * preserving root `viewBox`, dimensions, `<defs>` / `<style>`, live transforms, opacity,
+ * text edits, colour overrides, and active proof modes while stripping sibling layers.
+ */
+export function buildStandaloneLayerSvg(
+  baseSanitizedSvg: string,
+  layer: SvgLayerItem,
+  textItems: SvgTextItem[],
+  settings: CanvasRenderSettings
+): string | null {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(baseSanitizedSvg, 'image/svg+xml');
+  const sourceSvg = doc.querySelector('svg');
+  if (!sourceSvg) return null;
+
+  const targetGroup = Array.from(sourceSvg.children).find(
+    (child) =>
+      child.tagName.toLowerCase() === 'g' &&
+      child.getAttribute('id') === layer.id
+  );
+  if (!targetGroup) return null;
+
+  const standaloneDoc = doc.implementation.createDocument(
+    'http://www.w3.org/2000/svg',
+    'svg',
+    null
+  );
+  const standaloneSvg = standaloneDoc.documentElement;
+  standaloneSvg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+
+  const viewBox = sourceSvg.getAttribute('viewBox') || '0 0 800 640';
+  standaloneSvg.setAttribute('viewBox', viewBox);
+  const widthAttr = sourceSvg.getAttribute('width');
+  const heightAttr = sourceSvg.getAttribute('height');
+  if (widthAttr) standaloneSvg.setAttribute('width', widthAttr);
+  if (heightAttr) standaloneSvg.setAttribute('height', heightAttr);
+
+  // Preserve shared <defs> and <style> blocks so clipPaths, filters, or classes stay intact
+  Array.from(sourceSvg.children).forEach((child) => {
+    const tag = child.tagName.toLowerCase();
+    if (tag === 'defs' || tag === 'style') {
+      standaloneSvg.appendChild(standaloneDoc.importNode(child, true));
+    }
+  });
+
+  const titleEl = standaloneDoc.createElementNS('http://www.w3.org/2000/svg', 'title');
+  titleEl.textContent = layer.label;
+  standaloneSvg.appendChild(titleEl);
+
+  const importedGroup = standaloneDoc.importNode(targetGroup, true) as Element;
+  importedGroup.removeAttribute('display');
+  importedGroup.removeAttribute('data-strata-selected');
+  importedGroup.removeAttribute('data-layer-hidden');
+  importedGroup.removeAttribute('aria-hidden');
+  importedGroup.setAttribute('opacity', String(layer.opacity));
+  const standaloneBlend = formatSvgBlendModeStyle(layer.blendMode);
+  if (standaloneBlend) {
+    importedGroup.setAttribute('style', standaloneBlend);
+  } else {
+    importedGroup.removeAttribute('style');
+  }
+
+  const viewBoxParts = viewBox.trim().split(/[\s,]+/).map(Number);
+  const vbCenterX = (viewBoxParts[0] || 0) + (viewBoxParts[2] || 800) / 2;
+  const vbCenterY = (viewBoxParts[1] || 0) + (viewBoxParts[3] || 640) / 2;
+  const transformStr = formatSvgTransform(layer.transform, vbCenterX, vbCenterY);
+  if (transformStr) {
+    importedGroup.setAttribute('transform', transformStr);
+  } else {
+    importedGroup.removeAttribute('transform');
+  }
+
+  const textMap = new Map(textItems.map((t) => [t.id, t]));
+  const textEls = Array.from(importedGroup.querySelectorAll('text'));
+  textEls.forEach((tEl) => {
+    const tId = tEl.getAttribute('data-text-id');
+    if (!tId) return;
+    const model = textMap.get(tId);
+    if (!model) return;
+
+    const textPath = tEl.querySelector('textPath');
+    if (textPath) {
+      textPath.textContent = model.text;
+    } else {
+      tEl.textContent = model.text;
+    }
+    if (model.fontSize) {
+      tEl.setAttribute('font-size', String(model.fontSize));
+    }
+    if (model.fill && !settings.wireframe && !settings.monochromeInk) {
+      tEl.setAttribute('fill', model.fill);
+    }
+  });
+
+  if (
+    layer.fillOverride ||
+    layer.strokeOverride ||
+    settings.wireframe ||
+    settings.monochromeInk
+  ) {
+    applyColorOverridesToSubtree(
+      importedGroup,
+      layer.fillOverride,
+      layer.strokeOverride,
+      settings.wireframe,
+      settings.monochromeInk,
+      settings.canvasBg
+    );
+  }
+
+  standaloneSvg.appendChild(importedGroup);
+
+  const serializer = new XMLSerializer();
+  return sanitizeSvgMarkup(serializer.serializeToString(standaloneSvg));
+}
+
+export function buildStandaloneLayerSvgBatch(
+  baseSanitizedSvg: string,
+  targetLayers: SvgLayerItem[],
+  textItems: SvgTextItem[],
+  settings: CanvasRenderSettings,
+  brandSlug: string,
+  buildFilename: (
+    brandSlug: string,
+    label: string,
+    id: string,
+    usedFilenames: Set<string>
+  ) => string
+): StandaloneLayerSvgExportItem[] {
+  const usedFilenames = new Set<string>();
+  const outputs: StandaloneLayerSvgExportItem[] = [];
+
+  for (const layer of targetLayers) {
+    const svg = buildStandaloneLayerSvg(baseSanitizedSvg, layer, textItems, settings);
+    if (!svg) continue;
+    outputs.push({
+      layerId: layer.id,
+      label: layer.label,
+      filename: buildFilename(brandSlug, layer.label, layer.id, usedFilenames),
+      svg,
+    });
+  }
+
+  return outputs;
+}
+
+/**
+ * Triggers browser downloads for 1 or more standalone SVG files, spacing multiple
+ * sequential anchor clicks slightly so browsers do not suppress subsequent downloads.
+ */
+export function triggerMultiSvgDownload(items: StandaloneLayerSvgExportItem[]): void {
+  items.forEach((item, index) => {
+    if (index === 0) {
+      triggerSvgDownload(item.svg, item.filename);
+    } else {
+      window.setTimeout(() => {
+        triggerSvgDownload(item.svg, item.filename);
+      }, index * 120);
+    }
+  });
+}
+
+/**
+ * Triggers a browser download for a standalone self-contained HTML file
+ * (used for exporting zero-dependency scrollytelling web pages).
+ */
+export function triggerHtmlDownload(htmlContent: string, filename: string): void {
+  const safeName = filename.endsWith('.html') ? filename : `${filename}.html`;
+  const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Removes tiny stray dust/fragment `<path>` elements inside a single `<g>` layer
+ * whose bounding box max dimension is <= `minSizePx`. Always protects the single
+ * largest shape so a layer is never emptied by accident.
+ */
+export function removeStrayFlecksFromSvgLayer(
+  baseSanitizedSvg: string,
+  layerId: string,
+  layers: SvgLayerItem[],
+  minSizePx = 12
+): {
+  nextBaseSvg: string;
+  nextLayers: SvgLayerItem[];
+  removedCount: number;
+} {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(baseSanitizedSvg, 'image/svg+xml');
+  const svg = doc.querySelector('svg');
+  if (!svg) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, removedCount: 0 };
+  }
+
+  const targetGroup = Array.from(svg.children).find(
+    (el) => el.tagName.toLowerCase() === 'g' && el.getAttribute('id') === layerId
+  );
+  if (!targetGroup) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, removedCount: 0 };
+  }
+
+  const childPaths = Array.from(targetGroup.querySelectorAll(':scope > path'));
+  if (childPaths.length <= 1) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, removedCount: 0 };
+  }
+
+  const boundsList = childPaths.map((p) =>
+    estimatePathBoundsFromD(p.getAttribute('d') || '')
+  );
+  const toRemove = computeStrayFleckIndices(boundsList, minSizePx);
+  if (toRemove.length === 0) {
+    return { nextBaseSvg: baseSanitizedSvg, nextLayers: layers, removedCount: 0 };
+  }
+
+  toRemove.forEach((idx) => {
+    const el = childPaths[idx];
+    if (el && el.parentElement === targetGroup) {
+      targetGroup.removeChild(el);
+    }
+  });
+
+  const remainingPaths = targetGroup.querySelectorAll('path, circle, rect, ellipse, polygon, polyline, line').length;
+  const nextLayers = layers.map((layer) =>
+    layer.id === layerId ? { ...layer, pathCount: remainingPaths } : layer
+  );
+
+  const serializer = new XMLSerializer();
+  return {
+    nextBaseSvg: sanitizeSvgMarkup(serializer.serializeToString(svg)),
+    nextLayers,
+    removedCount: toRemove.length,
+  };
+}
+
+/**
+ * Replaces fragmented traced paths inside a single `<g>` layer with a crisp,
+ * live, TTF-quality SVG `<text>` element anchored inside the exact original bounding box.
+ */
+export function replaceSvgLayerWithLiveText(
+  baseSanitizedSvg: string,
+  layerId: string,
+  layers: SvgLayerItem[],
+  textItems: SvgTextItem[],
+  options: LiveTextReplacementOptions
+): {
+  nextBaseSvg: string;
+  nextLayers: SvgLayerItem[];
+  nextTextItems: SvgTextItem[];
+  createdTextId: string | null;
+} {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(baseSanitizedSvg, 'image/svg+xml');
+  const svg = doc.querySelector('svg');
+  if (!svg) {
+    return {
+      nextBaseSvg: baseSanitizedSvg,
+      nextLayers: layers,
+      nextTextItems: textItems,
+      createdTextId: null,
+    };
+  }
+
+  const targetGroup = Array.from(svg.children).find(
+    (el) => el.tagName.toLowerCase() === 'g' && el.getAttribute('id') === layerId
+  );
+  if (!targetGroup) {
+    return {
+      nextBaseSvg: baseSanitizedSvg,
+      nextLayers: layers,
+      nextTextItems: textItems,
+      createdTextId: null,
+    };
+  }
+
+  // Estimate original bounds and colour from existing paths before replacing
+  const pathEls = Array.from(targetGroup.querySelectorAll('path'));
+  const bounds = mergePathBounds(
+    pathEls.map((p) => estimatePathBoundsFromD(p.getAttribute('d') || ''))
+  );
+  const existingFill =
+    pathEls.find((p) => p.getAttribute('fill') && p.getAttribute('fill') !== 'none')?.getAttribute('fill') ||
+    targetGroup.getAttribute('fill') ||
+    '#070606';
+
+  // If the layer already has a <text> node, read its position so users can iterate cleanly
+  const existingTextEl = targetGroup.querySelector('text');
+  const fallbackBounds =
+    bounds ??
+    (existingTextEl
+      ? {
+          minX: (parseFloat(existingTextEl.getAttribute('x') || '400') || 400) - 60,
+          minY: (parseFloat(existingTextEl.getAttribute('y') || '320') || 320) - 24,
+          maxX: (parseFloat(existingTextEl.getAttribute('x') || '400') || 400) + 60,
+          maxY: (parseFloat(existingTextEl.getAttribute('y') || '320') || 320) + 8,
+          width: 120,
+          height: parseFloat(existingTextEl.getAttribute('font-size') || '28') || 28,
+          area: 120 * 32,
+          centerX: parseFloat(existingTextEl.getAttribute('x') || '400') || 400,
+          centerY: (parseFloat(existingTextEl.getAttribute('y') || '320') || 320) - 9,
+          maxDim: 120,
+        }
+      : null);
+
+  const placement = computeLiveTextPlacement(fallbackBounds, options, existingFill);
+
+  // Remove old fragmented shapes/texts inside this <g>
+  while (targetGroup.firstChild) {
+    targetGroup.removeChild(targetGroup.firstChild);
+  }
+
+  const textId = existingTextEl?.getAttribute('data-text-id') || `live-text-${layerId}`;
+  const textEl = doc.createElementNS('http://www.w3.org/2000/svg', 'text');
+  textEl.setAttribute('data-text-id', textId);
+  textEl.setAttribute('x', String(placement.x));
+  textEl.setAttribute('y', String(placement.y));
+  textEl.setAttribute('text-anchor', 'middle');
+  textEl.setAttribute('font-family', placement.fontFamily);
+  textEl.setAttribute('font-size', String(placement.fontSize));
+  textEl.setAttribute('font-weight', placement.fontWeight);
+  if (placement.letterSpacing !== 0) {
+    textEl.setAttribute('letter-spacing', String(placement.letterSpacing));
+  }
+  textEl.setAttribute('fill', placement.fill);
+  textEl.textContent = placement.text;
+  targetGroup.appendChild(textEl);
+
+  const nextLayers = layers.map((layer) =>
+    layer.id === layerId
+      ? {
+          ...layer,
+          label: layer.label.includes('(Live Font)') ? layer.label : `${layer.label} (Live Font)`,
+          pathCount: 0,
+          textCount: 1,
+          fillOverride: options.fill ?? layer.fillOverride,
+        }
+      : layer
+  );
+
+  const updatedTextItem: SvgTextItem = {
+    id: textId,
+    layerId,
+    originalText: placement.text,
+    text: placement.text,
+    fontSize: placement.fontSize,
+    fill: placement.fill,
+  };
+
+  const nextTextItems = [
+    ...textItems.filter((t) => t.layerId !== layerId && t.id !== textId),
+    updatedTextItem,
+  ];
+
+  const serializer = new XMLSerializer();
+  return {
+    nextBaseSvg: sanitizeSvgMarkup(serializer.serializeToString(svg)),
+    nextLayers,
+    nextTextItems,
+    createdTextId: textId,
+  };
+}

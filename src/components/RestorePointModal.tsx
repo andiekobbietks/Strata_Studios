@@ -3,6 +3,7 @@ import {
   Archive,
   Check,
   Clock,
+  Database,
   Download,
   FileArchive,
   GitCompare,
@@ -17,12 +18,18 @@ import {
   type LocalRestorePoint,
   type StrataWorkspaceSnapshot,
 } from '../utils/strataPackageFormat';
+import {
+  MAX_LOCAL_RESTORE_POINTS,
+  formatStorageBytes,
+  type StorageUsageStats,
+} from '../utils/strataIndexedDb';
 import { diffStrataSnapshots } from '../utils/strataDiffEngine';
 
 interface RestorePointModalProps {
   open: boolean;
   restorePoints: LocalRestorePoint[];
   currentSnapshot?: StrataWorkspaceSnapshot | null;
+  storageStats?: StorageUsageStats | null;
   lastAutoSavedAt: string | null;
   totalBrandCount: number;
   customBrandCount: number;
@@ -30,6 +37,7 @@ interface RestorePointModalProps {
   onCreateRestorePoint: (label: string, note: string) => void;
   onRestorePoint: (point: LocalRestorePoint) => void;
   onDeleteRestorePoint: (id: string) => void;
+  onTrimOlderBackups?: () => void;
   onExportStrataFile: (label: string) => Promise<void>;
   onImportStrataFile: (file: File) => Promise<void>;
 }
@@ -38,6 +46,7 @@ export function RestorePointModal({
   open,
   restorePoints,
   currentSnapshot = null,
+  storageStats = null,
   lastAutoSavedAt,
   totalBrandCount,
   customBrandCount,
@@ -45,6 +54,7 @@ export function RestorePointModal({
   onCreateRestorePoint,
   onRestorePoint,
   onDeleteRestorePoint,
+  onTrimOlderBackups,
   onExportStrataFile,
   onImportStrataFile,
 }: RestorePointModalProps) {
@@ -136,6 +146,69 @@ export function RestorePointModal({
           {errorMsg && (
             <div className="px-3.5 py-2.5 bg-[#FDF2F2] border border-[#E5B8B9] rounded-md text-xs text-[#7D1416]">
               {errorMsg}
+            </div>
+          )}
+
+          {/* Local-First IndexedDB Storage Usage Meter */}
+          {storageStats && (
+            <div
+              data-testid="modal-storage-meter"
+              className="border border-[#D8DCE0] rounded-md p-3.5 bg-[#FAF9F6] space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Database className="w-4 h-4 text-[#1C381D]" aria-hidden="true" />
+                  <div>
+                    <h3 className="text-xs font-semibold text-[#11181C]">
+                      Local Storage Usage ·{' '}
+                      <span data-testid="storage-engine-label" className="font-mono text-[#1C381D]">
+                        {storageStats.engine === 'indexeddb' ? 'IndexedDB' : 'localStorage fallback'}
+                      </span>
+                    </h3>
+                    <p className="text-[11px] text-[#5A6570]">
+                      Workspace {formatStorageBytes(storageStats.workspaceBytes)} · Backups{' '}
+                      {formatStorageBytes(storageStats.restorePointsBytes)} ({storageStats.restorePointCount}/
+                      {MAX_LOCAL_RESTORE_POINTS} saved)
+                      {storageStats.migratedFromLegacy ? ' · Migrated from legacy storage' : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-xs font-mono font-semibold text-[#11181C] tabular-nums">
+                    {formatStorageBytes(storageStats.totalBytes)}
+                    {storageStats.quotaBytes ? ` / ${formatStorageBytes(storageStats.quotaBytes)}` : ''}
+                  </span>
+                  {onTrimOlderBackups && storageStats.restorePointCount > 3 && (
+                    <button
+                      type="button"
+                      data-testid="trim-older-backups-btn"
+                      onClick={() => {
+                        onTrimOlderBackups();
+                        setStatusMessage('Kept the 3 most recent backups to free browser space.');
+                      }}
+                      className="px-2 py-1 text-[10.5px] font-semibold text-[#752C2D] bg-white hover:bg-[#FDF2F2] border border-[#E5B8B9] rounded transition-colors whitespace-nowrap"
+                    >
+                      Keep Latest 3
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="h-2 w-full rounded-full bg-[#E4E6E8] overflow-hidden">
+                <div
+                  className={`h-full transition-[width] duration-300 ${
+                    storageStats.usageRatio !== null && storageStats.usageRatio > 0.8
+                      ? 'bg-[#752C2D]'
+                      : 'bg-[#1C381D]'
+                  }`}
+                  style={{
+                    width: `${Math.max(
+                      2,
+                      Math.min(100, Math.round((storageStats.usageRatio ?? 0.02) * 100))
+                    )}%`,
+                  }}
+                />
+              </div>
             </div>
           )}
 

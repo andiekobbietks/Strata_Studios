@@ -154,8 +154,8 @@ describe('BDD: Keyboard Shortcuts Customizer Engine', () => {
     assert.ok(emptyObj.error?.includes('No recognized keyboard shortcut'));
   });
 
-  it('Boundary: all 8 predefined actions have metadata and definitions', () => {
-    assert.equal(SHORTCUT_ACTION_DEFINITIONS.length, 8);
+  it('Boundary: all 18 predefined actions have metadata and definitions', () => {
+    assert.equal(SHORTCUT_ACTION_DEFINITIONS.length, 18);
     const ids = SHORTCUT_ACTION_DEFINITIONS.map((d) => d.id);
     assert.ok(ids.includes('undo'));
     assert.ok(ids.includes('redo'));
@@ -165,5 +165,42 @@ describe('BDD: Keyboard Shortcuts Customizer Engine', () => {
     assert.ok(ids.includes('crop4_5'));
     assert.ok(ids.includes('crop3_4'));
     assert.ok(ids.includes('crop4_3'));
+    assert.ok(ids.includes('tabHub'));
+    assert.ok(ids.includes('tabInteriors'));
+    assert.ok(ids.includes('tabLayers'));
+    assert.ok(ids.includes('tabMockups'));
+    assert.ok(ids.includes('tabBrandKit'));
+    assert.ok(ids.includes('tabSheets'));
+    assert.ok(ids.includes('nudgeUp'));
+    assert.ok(ids.includes('nudgeDown'));
+    assert.ok(ids.includes('nudgeLeft'));
+    assert.ok(ids.includes('nudgeRight'));
+  });
+
+  it('Happy Path: matches tab switching (Alt+1..6) and arrow nudge shortcuts with readable arrow symbols', () => {
+    const alt3 = {
+      key: '3',
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      altKey: true,
+    } as KeyboardEvent;
+    assert.equal(matchesShortcut(alt3, DEFAULT_STUDIO_SHORTCUTS.tabLayers), true);
+    assert.equal(matchesShortcut(alt3, DEFAULT_STUDIO_SHORTCUTS.crop16_9), false);
+
+    const arrowUp = {
+      key: 'ArrowUp',
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+    } as KeyboardEvent;
+    assert.equal(matchesShortcut(arrowUp, DEFAULT_STUDIO_SHORTCUTS.nudgeUp), true);
+    assert.equal(formatShortcut(DEFAULT_STUDIO_SHORTCUTS.nudgeUp), '↑');
+    assert.deepEqual(getShortcutBadgeParts(DEFAULT_STUDIO_SHORTCUTS.nudgeLeft), {
+      modifiers: [],
+      key: '←',
+    });
   });
 });
+

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Backpack,
   BookOpen,
@@ -6,21 +7,27 @@ import {
   Bus,
   Cpu,
   Download,
+  FileStack,
   Frame,
   Globe,
   HardHat,
   Image,
   Landmark,
   Layers,
+  Loader2,
   MapPin,
   Package,
   RotateCcw,
   Shirt,
   ShoppingBag,
   Sparkles,
+  SplitSquareHorizontal,
   Store,
   TrainFront,
+  Upload,
+  X,
 } from 'lucide-react';
+import { generateAllVariantsProofPdf } from '../utils/signVariantsPdf';
 import type { BrandProfile } from '../data/brandProfiles';
 import type {
   MockupPrintZoneId,
@@ -35,8 +42,6 @@ import {
 } from '../utils/mockupWarpEngine';
 import { findUniversalMockupById } from '../utils/visualSemanticsEngine';
 import { StudioTooltip } from './StudioTooltip';
-import { ImageProvenanceBadge } from './ImageProvenanceBadge';
-import { getMockupProvenanceRecord } from '../data/imageProvenance';
 
 export type MockupInkMode = 'auto' | 'live' | 'gold' | 'cream' | 'ukipo';
 
@@ -68,6 +73,26 @@ interface MockupsPanelProps {
   onExportMockupPng: () => void;
   onGenerateLiveUkipoPdf: () => void;
   onOpenTemplateHub?: () => void;
+  customSignImageUrl?: string | null;
+  customSignOverlaySvgUrl?: string | null;
+  customSignImageLabel?: string | null;
+  customSignFit?: 'cover' | 'contain' | 'safe';
+  showSignSafeZones?: boolean;
+  onUploadCustomSignImage?: (file: File) => void;
+  onChangeCustomSignFit?: (fit: 'cover' | 'contain' | 'safe') => void;
+  onClearCustomSignImage?: () => void;
+  onToggleSignSafeZones?: () => void;
+  onSelectPresetSignImage?: (preset: {
+    url: string;
+    overlaySvgUrl?: string | null;
+    label: string;
+    fit: 'cover' | 'contain' | 'safe';
+    note: string;
+  }) => void;
+  customSignNote?: string | null;
+  onOpenTraceLab?: () => void;
+  onLaunchSignPrintSopTour?: () => void;
+  onOpenPrintCheckout?: () => void;
 }
 
 const SCENE_ICONS: Record<MockupSceneId, typeof Shirt> = {
@@ -93,6 +118,7 @@ const SCENE_ICONS: Record<MockupSceneId, typeof Shirt> = {
   'uk-bus-shelter-6sheet': MapPin,
   'uk-london-bus-tside': Bus,
   'uk-landmark-96sheet': Landmark,
+  'event-welcome-easel': Frame,
 };
 
 export function MockupsPanel({
@@ -123,14 +149,82 @@ export function MockupsPanel({
   onExportMockupPng,
   onGenerateLiveUkipoPdf,
   onOpenTemplateHub,
+  customSignImageUrl = null,
+  customSignOverlaySvgUrl = null,
+  customSignImageLabel = null,
+  customSignFit = 'cover',
+  showSignSafeZones = false,
+  onUploadCustomSignImage,
+  onChangeCustomSignFit,
+  onClearCustomSignImage,
+  onToggleSignSafeZones,
+  onSelectPresetSignImage,
+  customSignNote = null,
+  onOpenTraceLab,
+  onLaunchSignPrintSopTour,
+  onOpenPrintCheckout,
 }: MockupsPanelProps) {
+  const easelScene = findUniversalMockupById('event-welcome-easel');
+  const [variantsPdfProgress, setVariantsPdfProgress] = useState<{
+    current: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const [variantsPdfError, setVariantsPdfError] = useState<string | null>(null);
+
+  const handleExportWelcomeVariantsPdf = async () => {
+    if (!customSignImageUrl) return;
+    setVariantsPdfError(null);
+    setVariantsPdfProgress({ current: 0, total: 9, label: 'Preparing passes...' });
+    try {
+      const isSamuel = Boolean(
+        customSignImageUrl.includes('00000168') ||
+          customSignImageUrl.includes('samuel_joanita_vtracer') ||
+          customSignImageUrl.includes('samuel_joanita_3x_lossless') ||
+          customSignImageUrl.includes('samuel_joanita_inkscape_smooth')
+      );
+      const sourceImageUrl = isSamuel
+        ? '/assets/aistudio/00000168-PHOTO-2026-12-29-15-01-57_3ee05803.jpg'
+        : customSignImageUrl;
+      const result = await generateAllVariantsProofPdf({
+        sourceImageUrl,
+        signTitle:
+          customSignImageLabel ||
+          (isSamuel ? 'Samuel & Joanita Welcome Sign' : 'Welcome Sign'),
+        isSamuelCaseStudy: isSamuel,
+        easelImageUrl:
+          easelScene?.imageSrc || '/src/assets/images/mockup_event_welcome_easel_1798569082676.jpg',
+        onProgress: (current, total, label) =>
+          setVariantsPdfProgress({ current, total, label }),
+      });
+      const blob = new Blob([new Uint8Array(result.pdfBytes)], { type: 'application/pdf' });
+      const dlUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      a.download = result.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
+    } catch (err) {
+      setVariantsPdfError(
+        err instanceof Error ? err.message : 'All-Variants PDF export failed.'
+      );
+    } finally {
+      setVariantsPdfProgress(null);
+    }
+  };
   const crossBrandScene =
     !brand.mockupScenes.some((s) => s.id === activeScene)
       ? findUniversalMockupById(activeScene)
       : undefined;
-  const scenes = crossBrandScene
+  const baseScenes = crossBrandScene
     ? [crossBrandScene, ...brand.mockupScenes]
     : brand.mockupScenes;
+  const scenes =
+    easelScene && !baseScenes.some((s) => s.id === 'event-welcome-easel')
+      ? [...baseScenes, easelScene]
+      : baseScenes;
   const currentSceneObj = scenes.find((s) => s.id === activeScene) ?? scenes[0];
   const shades = brand.apparelShades;
   const activeShadeObj =
@@ -228,10 +322,7 @@ export function MockupsPanel({
           </span>
         </div>
 
-        <p className="mb-2 text-[10px] leading-relaxed text-[#5A6570]">
-          Provenance is evidence-based: mock-up labels describe the asset&apos;s role, not its capture method. No scene in this picker is currently verified camera photography.
-        </p>
-        <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-0.5" role="listbox" aria-label="Mockup scenes">
+        <div className="space-y-1.5 max-h-[380px] overflow-y-auto pr-0.5" role="listbox" aria-label="Mockup scenes">
           {scenes.map((scene) => {
             const Icon = SCENE_ICONS[scene.id] ?? Shirt;
             const active = activeScene === scene.id;
@@ -277,14 +368,6 @@ export function MockupsPanel({
                     <p className="text-[11px] text-[#5A6570] truncate mt-0.5">
                       {scene.subtitle}
                     </p>
-                    <div className="mt-1">
-                      <ImageProvenanceBadge
-                        compact
-                        kind={getMockupProvenanceRecord(scene.id).origin === 'generated-image'
-                          ? 'generated-mockup'
-                          : 'mockup'}
-                      />
-                    </div>
                   </div>
                 </button>
               </StudioTooltip>
@@ -298,10 +381,315 @@ export function MockupsPanel({
             onClick={onOpenTemplateHub}
             className="mt-2.5 w-full py-1.5 px-2.5 rounded-md border border-[#D8DCE0] bg-[#FAFBFB] hover:border-[#11181C] text-[11px] font-semibold text-[#11181C] transition-colors text-center"
           >
-            Browse All 20 HD Mockups in Hub →
+            Browse All 21 HD Mockups in Hub →
           </button>
         )}
       </div>
+
+      {/* Event / Wedding Welcome Board Sign Photo Overlay Controls */}
+      {currentSceneObj.isBoardSignage && onUploadCustomSignImage && (
+        <div
+          data-testid="event-sign-overlay-panel"
+          className="p-4 border-b border-[#E4E6E8] bg-[#FAF9F6] space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-[#11181C] whitespace-nowrap">
+              Welcome Sign Artwork
+            </h3>
+            <span className="text-[10px] font-mono text-[#68737D] whitespace-nowrap shrink-0">
+              A1 · 594×841 mm
+            </span>
+          </div>
+          <p className="text-[11px] text-[#5A6570] leading-snug">
+            Preview the raw photo straight on the easel or open the <strong>Trace Lab</strong> to compare &amp; apply real VTracer / Potrace vector SVG outputs.
+          </p>
+          {onLaunchSignPrintSopTour && (
+            <button
+              type="button"
+              data-testid="launch-sign-print-sop-btn"
+              onClick={onLaunchSignPrintSopTour}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border border-[#1C381D]/35 bg-[#EEF3EE] text-[#1C381D] hover:bg-[#DCE9DC] transition-colors whitespace-nowrap"
+            >
+              <span>6-Step Sign Print &amp; Ordering SOP Tour</span>
+            </button>
+          )}
+          <div className="flex items-center gap-1.5">
+            <label
+              data-testid="upload-event-sign-btn"
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold text-white bg-[#1C381D] hover:bg-[#152B16] rounded-md cursor-pointer transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>{customSignImageUrl ? 'Replace Sign Photo' : 'Upload Sign PNG/JPG'}</span>
+              <input
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onUploadCustomSignImage(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+            {customSignImageUrl && onClearCustomSignImage && (
+              <button
+                type="button"
+                data-testid="clear-event-sign-btn"
+                onClick={onClearCustomSignImage}
+                aria-label="Clear uploaded sign image"
+                className="inline-flex items-center justify-center p-2 rounded-md border border-[#D8DCE0] bg-white text-[#5A6570] hover:text-[#11181C] hover:border-[#11181C] transition-colors"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          {customSignImageUrl && onOpenTraceLab && (
+            <button
+              type="button"
+              data-testid="open-trace-lab-btn"
+              onClick={onOpenTraceLab}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded-md bg-[#11181C] hover:bg-[#232C34] text-white transition-colors"
+            >
+              <SplitSquareHorizontal className="w-3.5 h-3.5 text-[#51EC86]" aria-hidden="true" />
+              <span>Before / After Trace Lab (VTracer · Potrace)</span>
+            </button>
+          )}
+          {customSignImageUrl && (
+            <div className="space-y-1">
+              <button
+                type="button"
+                data-testid="welcome-export-all-variants-pdf-btn"
+                disabled={Boolean(variantsPdfProgress)}
+                onClick={() => void handleExportWelcomeVariantsPdf()}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded-md bg-[#122236] hover:bg-[#1A314D] text-[#E6F0FA] border border-[#2F5B8C] disabled:opacity-60 transition-colors"
+              >
+                {variantsPdfProgress ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#7AB8FF]" aria-hidden="true" />
+                ) : (
+                  <FileStack className="w-3.5 h-3.5 text-[#7AB8FF]" aria-hidden="true" />
+                )}
+                <span>
+                  {variantsPdfProgress
+                    ? `Rendering ${variantsPdfProgress.current}/${variantsPdfProgress.total}: ${variantsPdfProgress.label}`
+                    : 'All-Variants Print & Mobile PDF (9 Passes)'}
+                </span>
+              </button>
+              {variantsPdfError && (
+                <p role="alert" className="text-[10px] text-[#B91C1C]">
+                  {variantsPdfError}
+                </p>
+              )}
+            </div>
+          )}
+          {customSignImageUrl && onOpenPrintCheckout && (
+            <button
+              type="button"
+              data-testid="open-print-checkout-modal-btn"
+              onClick={onOpenPrintCheckout}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-2 text-[11px] font-semibold rounded-md bg-[#1C381D] hover:bg-[#152B16] text-white transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#51EC86]" aria-hidden="true" />
+              <span>Order Print Master &amp; Handoff (3 Tiers)</span>
+            </button>
+          )}
+          {customSignImageUrl && (
+            <div className="space-y-1.5">
+              {customSignImageLabel && (
+                <p className="text-[10px] font-mono text-[#11181C] truncate">
+                  Active: {customSignImageLabel}
+                </p>
+              )}
+              {customSignNote && (
+                <p
+                  data-testid="event-sign-forensic-note"
+                  className="text-[10px] text-[#4A5560] bg-white border border-[#E4E6E8] rounded px-2 py-1.5 leading-snug"
+                >
+                  {customSignNote}
+                </p>
+              )}
+              {onChangeCustomSignFit && (
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'cover', label: 'Fill Bleed' },
+                      { id: 'contain', label: 'Fit Full' },
+                      { id: 'safe', label: 'Safe A1' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`event-sign-fit-${opt.id}`}
+                      onClick={() => onChangeCustomSignFit(opt.id)}
+                      aria-pressed={customSignFit === opt.id}
+                      className={`px-1.5 py-1 text-[10px] font-semibold rounded border transition-colors ${
+                        customSignFit === opt.id
+                          ? 'bg-[#11181C] text-white border-[#11181C]'
+                          : 'bg-white text-[#374151] border-[#D8DCE0] hover:bg-[#F2F4F6]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {onSelectPresetSignImage && (
+            <div className="pt-1.5 border-t border-[#E6E4DF] space-y-1.5">
+              <span className="block text-[10px] font-semibold text-[#11181C]">
+                Loaded Case Study (29 Dec)
+              </span>
+              <button
+                type="button"
+                data-testid="preset-sign-hybrid"
+                aria-pressed={Boolean(
+                  customSignImageUrl?.includes('samuel_joanita_3x_lossless') &&
+                    customSignOverlaySvgUrl?.includes('samuel_joanita_text_vectors')
+                )}
+                onClick={() =>
+                  onSelectPresetSignImage({
+                    url: '/assets/traces/samuel_joanita_3x_lossless.png',
+                    overlaySvgUrl: '/assets/traces/samuel_joanita_text_vectors.svg',
+                    label: 'Samuel & Joanita (Hybrid A1 · 3× Lossless + Vector Text)',
+                    fit: 'safe',
+                    note: 'Hybrid A1 Lossless Master · 3015×4695 px (14.16 MP · 129 DPI @ A1 / 182 @ A2 / 258 @ A3) · Zero-grain bilateral-denoised lossless PNG + 63 pure analytical Bezier paths for smooth gold oval, Akwaaba, names & knots.',
+                  })
+                }
+                className={`w-full px-2.5 py-2 text-[10px] font-semibold rounded border text-left leading-tight transition-colors flex items-center justify-between gap-2 ${
+                  customSignImageUrl?.includes('samuel_joanita_3x_lossless') &&
+                  customSignOverlaySvgUrl?.includes('samuel_joanita_text_vectors')
+                    ? 'bg-[#1C381D] text-white border-[#1C381D]'
+                    : 'bg-[#EEF3EE] text-[#1C381D] border-[#1C381D]/60 hover:border-[#1C381D]'
+                }`}
+              >
+                <span>Hybrid A1 (3× Lossless PNG + Vector Text)</span>
+                <span className="font-mono text-[9px] opacity-90 shrink-0">Best</span>
+              </button>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  data-testid="preset-sign-target"
+                  aria-pressed={Boolean(customSignImageUrl?.includes('00000168'))}
+                  onClick={() =>
+                    onSelectPresetSignImage({
+                      url: '/assets/aistudio/00000168-PHOTO-2026-12-29-15-01-57_3ee05803.jpg',
+                      label: 'Samuel & Joanita (Original JPEG)',
+                      fit: 'contain',
+                      note: 'Original ChatGPT raster · 1005×1565 px (1.57 MP, 2:3) · ~43 DPI at A1 · WhatsApp stripped EXIF/C2PA/OpenAI tags (0 visible watermarks).',
+                    })
+                  }
+                  className={`px-2 py-1.5 text-[10px] font-semibold rounded border text-left leading-tight transition-colors ${
+                    customSignImageUrl?.includes('00000168')
+                      ? 'bg-[#EEF3EE] text-[#1C381D] border-[#1C381D]'
+                      : 'bg-white text-[#11181C] border-[#D8DCE0] hover:border-[#11181C]'
+                  }`}
+                >
+                  Original: Samuel &amp; Joanita
+                </button>
+                <button
+                  type="button"
+                  data-testid="preset-sign-inkscape-smooth"
+                  aria-pressed={Boolean(customSignImageUrl?.includes('samuel_joanita_inkscape_smooth'))}
+                  onClick={() =>
+                    onSelectPresetSignImage({
+                      url: '/assets/traces/samuel_joanita_inkscape_smooth.svg',
+                      label: 'Samuel & Joanita (Inkscape Stacked Potrace · α/β)',
+                      fit: 'safe',
+                      note: 'Inkscape-exact Stacked Potrace WASM (zero seams/grain at infinite zoom) · 19,658 cubic Bezier paths across 26 stacked scans (5.50 MB) + analytical oval & lettering.',
+                    })
+                  }
+                  className={`px-2 py-1.5 text-[10px] font-semibold rounded border text-left leading-tight transition-colors ${
+                    customSignImageUrl?.includes('samuel_joanita_inkscape_smooth')
+                      ? 'bg-[#EEF3EE] text-[#1C381D] border-[#1C381D]'
+                      : 'bg-white text-[#11181C] border-[#D8DCE0] hover:border-[#11181C]'
+                  }`}
+                >
+                  Traced: Inkscape α/β Smooth SVG
+                </button>
+                <button
+                  type="button"
+                  data-testid="preset-sign-vtracer-ultra"
+                  aria-pressed={Boolean(customSignImageUrl?.includes('samuel_joanita_vtracer_ultra'))}
+                  onClick={() =>
+                    onSelectPresetSignImage({
+                      url: '/assets/traces/samuel_joanita_vtracer_ultra.svg',
+                      label: 'Samuel & Joanita (VTracer Ultra SVG)',
+                      fit: 'safe',
+                      note: 'Real VTracer 1.1.0 WASM trace · 24,781 pure Bezier paths (5.7 MB) · Infinite DPI for A1 print · Scaled inside green dashed Safe A1 box.',
+                    })
+                  }
+                  className={`px-2 py-1.5 text-[10px] font-semibold rounded border text-left leading-tight transition-colors ${
+                    customSignImageUrl?.includes('samuel_joanita_vtracer_ultra')
+                      ? 'bg-[#EEF3EE] text-[#1C381D] border-[#1C381D]'
+                      : 'bg-white text-[#11181C] border-[#D8DCE0] hover:border-[#11181C]'
+                  }`}
+                >
+                  Traced: VTracer Ultra SVG
+                </button>
+                <button
+                  type="button"
+                  data-testid="preset-sign-vtracer-flat"
+                  aria-pressed={Boolean(customSignImageUrl?.includes('samuel_joanita_vtracer_flat'))}
+                  onClick={() =>
+                    onSelectPresetSignImage({
+                      url: '/assets/traces/samuel_joanita_vtracer_flat.svg',
+                      label: 'Samuel & Joanita (Flat Poster SVG)',
+                      fit: 'safe',
+                      note: 'Real VTracer 1.1.0 flat cutout · 2,384 Bezier paths (1.1 MB) · Stylized editorial feel closer to the IG reference.',
+                    })
+                  }
+                  className={`px-2 py-1.5 text-[10px] font-semibold rounded border text-left leading-tight transition-colors ${
+                    customSignImageUrl?.includes('samuel_joanita_vtracer_flat')
+                      ? 'bg-[#EEF3EE] text-[#1C381D] border-[#1C381D]'
+                      : 'bg-white text-[#11181C] border-[#D8DCE0] hover:border-[#11181C]'
+                  }`}
+                >
+                  Traced: Flat Poster SVG
+                </button>
+                <button
+                  type="button"
+                  data-testid="preset-sign-ref"
+                  aria-pressed={Boolean(customSignImageUrl?.includes('00000167'))}
+                  onClick={() =>
+                    onSelectPresetSignImage({
+                      url: '/assets/aistudio/00000167-PHOTO-2026-12-29-15-01-57_541fed8f.jpg',
+                      label: 'Jennifer & Ghanet (IG Reference Only)',
+                      fit: 'contain',
+                      note: 'Reference screenshot only · 1206×1878 px (2.26 MP) · Contains IG UI chrome & "Garden Of H..." watermark · WhatsApp stripped EXIF/C2PA tags.',
+                    })
+                  }
+                  className={`px-2 py-1.5 text-[10px] font-semibold rounded border text-left leading-tight transition-colors ${
+                    customSignImageUrl?.includes('00000167')
+                      ? 'bg-[#FAF3EC] text-[#9E5A27] border-[#9E5A27]'
+                      : 'bg-white text-[#11181C] border-[#D8DCE0] hover:border-[#11181C]'
+                  }`}
+                >
+                  Ref: Jennifer (IG)
+                </button>
+              </div>
+            </div>
+          )}
+          {onToggleSignSafeZones && (
+            <button
+              type="button"
+              data-testid="toggle-sign-safe-zones-btn"
+              onClick={onToggleSignSafeZones}
+              aria-pressed={showSignSafeZones}
+              className={`w-full px-2.5 py-1.5 text-[11px] font-medium rounded border transition-colors ${
+                showSignSafeZones
+                  ? 'bg-[#EEF3EE] text-[#1C381D] border-[#1C381D]'
+                  : 'bg-white text-[#11181C] border-[#D8DCE0] hover:border-[#11181C]'
+              }`}
+            >
+              {showSignSafeZones ? 'Hide Trim & Safe Margin Box' : 'Show Trim & Safe Margin Box'}
+            </button>
+          )}
+          <div className="text-[10px] text-[#5A6570] leading-snug pt-1 border-t border-[#E6E4DF]">
+            <strong className="text-[#11181C]">UK Print Ref:</strong> A1 Foamex 594×841 mm · A2 420×594 mm · A3 297×420 mm. Keep headers and ovals inside the green dashed box (~25 mm safe margin).
+          </div>
+        </div>
+      )}
 
       {/* Quick UK Billboards & London Transit Picker */}
       <div className="p-4 border-b border-[#E4E6E8] bg-[#FAFBFB]">
@@ -401,7 +789,7 @@ export function MockupsPanel({
       )}
 
       {/* Crest Print Edition & Placement */}
-      <div className="p-4 flex-1 overflow-y-auto space-y-4">
+      <div className="p-4 flex-1 overflow-y-auto pb-28 sm:pb-6 space-y-4">
         <div>
           <span className="block text-xs font-semibold text-[#11181C] mb-2">
             {currentSceneObj.isWebReplica ? 'Header Logo Edition' : 'Artwork Ink Edition'}
@@ -721,8 +1109,8 @@ export function MockupsPanel({
           </StudioTooltip>
         ) : (
           <StudioTooltip
-            label="Render & download high-res mockup"
-            hint="Composites your live SVG mark onto the studio photo as 2x PNG"
+            label="Preview & export mockup"
+            hint="Adjust format (PNG, JPEG, WebP), resolution & quality before downloading"
             side="top"
           >
             <button
@@ -733,7 +1121,7 @@ export function MockupsPanel({
               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 rounded-md transition-opacity"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              {isExporting ? 'Rendering Mockup PNG...' : 'Download Mockup PNG (2x)'}
+              {isExporting ? 'Rendering Mockup...' : 'Preview & Export Mockup'}
             </button>
           </StudioTooltip>
         )}

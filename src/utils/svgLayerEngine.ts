@@ -50,12 +50,88 @@ export interface AlignmentGuide {
   label: string;
 }
 
+export type LayerBlendMode = 'normal' | 'multiply' | 'overlay' | 'screen';
+
+export interface LayerBlendModeMeta {
+  id: LayerBlendMode;
+  label: string;
+  outcomeHint: string;
+  bestForHint: string;
+}
+
+export const LAYER_BLEND_MODES: LayerBlendModeMeta[] = [
+  {
+    id: 'normal',
+    label: 'Normal',
+    outcomeHint: 'Standard opaque Ink — top pixels cover everything underneath.',
+    bestForHint: 'Clean flat ink plates & crisp logos',
+  },
+  {
+    id: 'multiply',
+    label: 'Multiply',
+    outcomeHint: 'Drops out white paper backgrounds and deepens/tints inks underneath.',
+    bestForHint: 'White-background ChatGPT prints, textures & halftone overlays',
+  },
+  {
+    id: 'overlay',
+    label: 'Overlay',
+    outcomeHint: 'Boosts midtone contrast while preserving highlights and deep shadows.',
+    bestForHint: 'Foil shimmer, fabric weave & dramatic poster lighting',
+  },
+  {
+    id: 'screen',
+    label: 'Screen',
+    outcomeHint: 'Drops out black backgrounds and radiates luminous Ink/light glow.',
+    bestForHint: 'Dark-background AI renders, neon highlights & gold light leaks',
+  },
+];
+
+const VALID_BLEND_MODES = new Set<LayerBlendMode>([
+  'normal',
+  'multiply',
+  'overlay',
+  'screen',
+]);
+
+export function normalizeLayerBlendMode(
+  input: string | null | undefined
+): LayerBlendMode {
+  const clean = (input || '').trim().toLowerCase() as LayerBlendMode;
+  return VALID_BLEND_MODES.has(clean) ? clean : 'normal';
+}
+
+export function formatSvgBlendModeStyle(
+  blendMode?: LayerBlendMode
+): string | null {
+  const mode = normalizeLayerBlendMode(blendMode);
+  return mode === 'normal' ? null : `mix-blend-mode: ${mode};`;
+}
+
+export interface RasterCompositeLayerState {
+  imageUrl: string | null;
+  label: string;
+  visible: boolean;
+  opacity: number;
+  blendMode: LayerBlendMode;
+  placement: 'above' | 'below';
+}
+
+export const DEFAULT_RASTER_COMPOSITE: RasterCompositeLayerState = {
+  imageUrl: null,
+  label: 'Raster ChatGPT Image',
+  visible: true,
+  opacity: 0.9,
+  blendMode: 'multiply',
+  placement: 'above',
+};
+
 export interface SvgLayerItem {
   id: string;
   label: string;
   visible: boolean;
   locked: boolean;
   opacity: number; // 0..1
+  blendMode?: LayerBlendMode;
   fillOverride: string | null;
   strokeOverride: string | null;
   pathCount: number;
@@ -135,7 +211,12 @@ export function toggleLayerLock(
 export function updateLayerProperties(
   layers: SvgLayerItem[],
   layerId: string,
-  patch: Partial<Pick<SvgLayerItem, 'label' | 'opacity' | 'fillOverride' | 'strokeOverride' | 'visible'>>
+  patch: Partial<
+    Pick<
+      SvgLayerItem,
+      'label' | 'opacity' | 'blendMode' | 'fillOverride' | 'strokeOverride' | 'visible'
+    >
+  >
 ): SvgLayerItem[] {
   return layers.map((layer) => {
     if (layer.id !== layerId) return layer;
@@ -143,10 +224,15 @@ export function updateLayerProperties(
       typeof patch.opacity === 'number'
         ? Math.min(1, Math.max(0, Math.round(patch.opacity * 100) / 100))
         : layer.opacity;
+    const nextBlendMode =
+      patch.blendMode !== undefined
+        ? normalizeLayerBlendMode(patch.blendMode)
+        : layer.blendMode;
     return {
       ...layer,
       ...patch,
       opacity: nextOpacity,
+      ...(nextBlendMode !== undefined ? { blendMode: nextBlendMode } : {}),
     };
   });
 }
@@ -575,6 +661,94 @@ export function computeAlignmentGuides(
     snapDy: bestYGuide ? Math.round(bestDy * 10) / 10 : 0,
     guides,
   };
+}
+
+export function batchSetLayerVisibility(
+  layers: SvgLayerItem[],
+  layerIds: string[],
+  visible: boolean
+): SvgLayerItem[] {
+  if (layerIds.length === 0) return layers;
+  const targetSet = new Set(layerIds);
+  return layers.map((layer) =>
+    targetSet.has(layer.id) ? { ...layer, visible } : layer
+  );
+}
+
+export function batchSetLayerLock(
+  layers: SvgLayerItem[],
+  layerIds: string[],
+  locked: boolean
+): SvgLayerItem[] {
+  if (layerIds.length === 0) return layers;
+  const targetSet = new Set(layerIds);
+  return layers.map((layer) =>
+    targetSet.has(layer.id) ? { ...layer, locked } : layer
+  );
+}
+
+export function removeLayersByIds(
+  layers: SvgLayerItem[],
+  layerIds: string[]
+): SvgLayerItem[] {
+  if (layerIds.length === 0) return layers;
+  const targetSet = new Set(layerIds);
+  return layers.filter((layer) => !targetSet.has(layer.id));
+}
+
+function slugifySegment(raw: string, fallback: string): string {
+  const slug = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return slug || fallback;
+}
+
+/**
+ * Generates a deterministic, filesystem-safe `.svg` filename for a standalone exported vector layer,
+ * appending a numeric suffix if multiple selected layers share the same label.
+ */
+export function buildStandaloneLayerFilename(
+  brandSlug: string,
+  layerLabel: string,
+  layerId: string,
+  usedFilenames?: Set<string>
+): string {
+  const safeBrand = slugifySegment(brandSlug, 'artwork');
+  const safeLayer = slugifySegment(layerLabel, slugifySegment(layerId, 'layer'));
+  const baseName = `${safeBrand}-${safeLayer}`;
+
+  let candidate = `${baseName}.svg`;
+  if (usedFilenames) {
+    let bump = 2;
+    while (usedFilenames.has(candidate)) {
+      candidate = `${baseName}-${bump}.svg`;
+      bump++;
+    }
+    usedFilenames.add(candidate);
+  }
+  return candidate;
+}
+
+/**
+ * Resolves the active selection into ordered `SvgLayerItem` objects for standalone SVG export.
+ * Preserves layer stack order so multi-file downloads follow natural z-index progression.
+ */
+export function resolveExportableSelectedLayers(
+  layers: SvgLayerItem[],
+  selectedLayerIds: string[],
+  fallbackSelectedId: string | null = null
+): SvgLayerItem[] {
+  const activeIds =
+    selectedLayerIds.length > 0
+      ? selectedLayerIds
+      : fallbackSelectedId
+        ? [fallbackSelectedId]
+        : [];
+  if (activeIds.length === 0) return [];
+  const selectedSet = new Set(activeIds);
+  return layers.filter((layer) => selectedSet.has(layer.id));
 }
 
 

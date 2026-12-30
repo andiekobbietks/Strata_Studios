@@ -10,6 +10,8 @@ import {
   ArrowUp,
   Eye,
   EyeOff,
+  FileDown,
+  FolderArchive,
   GripVertical,
   Lock,
   Unlock,
@@ -17,6 +19,7 @@ import {
   RotateCcw,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import type { BrandProfile } from '../data/brandProfiles';
@@ -43,11 +46,17 @@ interface LayerStackPanelProps {
   onResetSelectedTransforms?: () => void;
   onToggleVisibility: (layerId: string) => void;
   onToggleLock: (layerId: string) => void;
+  onBatchSetVisibility?: (layerIds: string[], visible: boolean) => void;
+  onBatchSetLock?: (layerIds: string[], locked: boolean) => void;
   onMoveLayer: (layerId: string, direction: 'up' | 'down') => void;
   onReorderLayerIndex?: (fromPaintIdx: number, toPaintIdx: number) => void;
+  onRemoveLayer?: (layerId: string) => void;
   onApplyPreset: (presetId: EditionPresetId) => void;
   onSelectSpotPlate: (plate: SpotPlateId) => void;
   onToggleDropShadow: () => void;
+  onExportSelectedLayerSvgs?: () => void;
+  onExportDualLayerPack?: () => void;
+  dualPackBusy?: boolean;
 }
 
 export function LayerStackPanel({
@@ -65,11 +74,17 @@ export function LayerStackPanel({
   onResetSelectedTransforms,
   onToggleVisibility,
   onToggleLock,
+  onBatchSetVisibility,
+  onBatchSetLock,
   onMoveLayer,
   onReorderLayerIndex,
+  onRemoveLayer,
   onApplyPreset,
   onSelectSpotPlate,
   onToggleDropShadow,
+  onExportSelectedLayerSvgs,
+  onExportDualLayerPack,
+  dualPackBusy = false,
 }: LayerStackPanelProps) {
   const effectiveSelectedIds =
     selectedLayerIds && selectedLayerIds.length > 0
@@ -80,24 +95,44 @@ export function LayerStackPanel({
   const [dragVisualIdx, setDragVisualIdx] = useState<number | null>(null);
   const [dropVisualIdx, setDropVisualIdx] = useState<number | null>(null);
   const [layerFilter, setLayerFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'visible' | 'hidden' | 'locked'>('all');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const displayLayers = [...layers].reverse();
+  const visibleCount = layers.filter((l) => l.visible).length;
+  const hiddenCount = layers.length - visibleCount;
+  const lockedCount = layers.filter((l) => l.locked).length;
+  const hasActiveFilter = layerFilter.trim().length > 0 || statusFilter !== 'all';
+
   const filteredLayers = useMemo(() => {
     const q = layerFilter.trim().toLowerCase();
-    if (!q) return displayLayers;
-    return displayLayers.filter(
-      (l) =>
+    return displayLayers.filter((l) => {
+      if (statusFilter === 'visible' && !l.visible) return false;
+      if (statusFilter === 'hidden' && l.visible) return false;
+      if (statusFilter === 'locked' && !l.locked) return false;
+      if (!q) return true;
+      return (
         l.label.toLowerCase().includes(q) ||
         l.id.toLowerCase().includes(q) ||
         Boolean(l.plateTag && l.plateTag.toLowerCase().includes(q))
-    );
-  }, [displayLayers, layerFilter]);
+      );
+    });
+  }, [displayLayers, layerFilter, statusFilter]);
+
+  const filteredLayerIds = useMemo(
+    () => filteredLayers.map((l) => l.id),
+    [filteredLayers]
+  );
 
   const handleClearSearch = () => {
     setLayerFilter('');
     searchInputRef.current?.focus();
   };
-  const visibleCount = layers.filter((l) => l.visible).length;
+
+  const handleResetAllFilters = () => {
+    setLayerFilter('');
+    setStatusFilter('all');
+    searchInputRef.current?.focus();
+  };
   const spotPlates = brand.spotPlates;
   const activePlateObj = spotPlates.find((p) => p.id === settings.activePlate);
   const activePlateIdx = Math.max(
@@ -253,6 +288,31 @@ export function LayerStackPanel({
               : sourceLabel}
           </p>
           <div className="flex items-center gap-1.5 shrink-0">
+            {onExportDualLayerPack && layers.length > 0 && (
+              <button
+                type="button"
+                data-testid="stack-export-dual-pack-btn"
+                disabled={dualPackBusy}
+                onClick={onExportDualLayerPack}
+                title="Download ZIP containing every visible layer as both standalone .svg and transparent 2x .png"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-[#1C381D] bg-[#F2F6F2] hover:bg-[#E4EDE4] border border-[#C7D7C7] disabled:opacity-50 rounded transition-colors whitespace-nowrap"
+              >
+                <FolderArchive className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                {dualPackBusy ? 'Packing…' : 'SVG+PNG'}
+              </button>
+            )}
+            {onExportSelectedLayerSvgs && effectiveSelectedIds.length > 1 && (
+              <button
+                type="button"
+                data-testid="stack-export-selected-svg-btn"
+                onClick={onExportSelectedLayerSvgs}
+                title={`Download each of the ${effectiveSelectedIds.length} selected layers as a standalone .svg file`}
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-[#11181C] bg-[#F2F4F6] hover:bg-[#E4E6E8] border border-[#D8DCE0] rounded transition-colors whitespace-nowrap tabular-nums"
+              >
+                <FileDown className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                Export {effectiveSelectedIds.length} SVGs
+              </button>
+            )}
             {onSelectAllVisible && (
               <button
                 type="button"
@@ -275,54 +335,168 @@ export function LayerStackPanel({
           </div>
         </div>
 
-        {/* Quick-Search Filter for Layers */}
-        <div className="relative">
-          <Search
-            className="w-3.5 h-3.5 text-[#68737D] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
-            aria-hidden="true"
-          />
-          <input
-            ref={searchInputRef}
-            type="search"
-            value={layerFilter}
-            onChange={(e) => setLayerFilter(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                handleClearSearch();
-              }
-            }}
-            placeholder="Filter layers by name..."
-            aria-label="Filter vector layers by name"
-            data-testid="layer-search-input"
-            className="w-full h-8 pl-8 pr-8 py-1 text-xs bg-[#F8F9FA] border border-[#D8DCE0] rounded-md text-[#11181C] placeholder:text-[#8C96A0] focus:outline-none focus:border-[#11181C] [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
-          />
-          {layerFilter.length > 0 && (
-            <button
-              type="button"
-              data-testid="clear-layer-search-btn"
-              onClick={handleClearSearch}
-              aria-label="Clear layer search query"
-              title="Clear search query (Esc)"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full text-[#68737D] hover:text-[#11181C] hover:bg-[#E4E6E8] transition-colors"
-            >
-              <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          )}
+        {/* Quick-Search Filter for Layers + Live Match Counter Badge */}
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1 min-w-0">
+            <Search
+              className="w-3.5 h-3.5 text-[#68737D] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={layerFilter}
+              onChange={(e) => setLayerFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  handleClearSearch();
+                }
+              }}
+              placeholder="Filter layers by name..."
+              aria-label="Filter vector layers by name"
+              data-testid="layer-search-input"
+              className="w-full h-8 pl-8 pr-8 py-1 text-xs bg-[#F8F9FA] border border-[#D8DCE0] rounded-md text-[#11181C] placeholder:text-[#8C96A0] focus:outline-none focus:border-[#11181C] [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
+            />
+            {layerFilter.length > 0 && (
+              <button
+                type="button"
+                data-testid="clear-layer-search-btn"
+                onClick={handleClearSearch}
+                aria-label="Clear layer search query"
+                title="Clear search query (Esc)"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center w-5 h-5 rounded-full text-[#68737D] hover:text-[#11181C] hover:bg-[#E4E6E8] transition-colors"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <span
+            role="status"
+            aria-live="polite"
+            data-testid="layer-search-count-badge"
+            aria-label={`${filteredLayers.length} of ${layers.length} matching layers`}
+            title={`Showing ${filteredLayers.length} matching ${filteredLayers.length === 1 ? 'layer' : 'layers'} out of ${layers.length} total`}
+            style={
+              hasActiveFilter && filteredLayers.length > 0
+                ? {
+                    backgroundColor: brand.accentSoftBg,
+                    color: brand.accentHex,
+                    borderColor: brand.accentHex,
+                  }
+                : undefined
+            }
+            className={`shrink-0 h-8 inline-flex items-center justify-center px-2 rounded-md border text-[10px] font-mono font-semibold tabular-nums whitespace-nowrap transition-colors ${
+              !hasActiveFilter
+                ? 'bg-[#F2F4F6] border-[#D8DCE0] text-[#5A6570]'
+                : filteredLayers.length === 0
+                  ? 'bg-[#FDF2F2] border-[#E5B8B9] text-[#7D1416]'
+                  : ''
+            }`}
+          >
+            {filteredLayers.length}/{layers.length}
+          </span>
         </div>
 
-        {layerFilter.trim() && (
-          <div className="flex items-center justify-between text-[11px] text-[#5A6570] px-0.5">
-            <span>
-              Showing {filteredLayers.length} of {layers.length} layers
+        {/* Status Filter Chips */}
+        <div
+          role="group"
+          aria-label="Filter layers by status"
+          data-testid="layer-status-filter-chips"
+          className="grid grid-cols-4 gap-1"
+        >
+          {(
+            [
+              { id: 'all', label: 'All', count: layers.length },
+              { id: 'visible', label: 'Visible', count: visibleCount },
+              { id: 'hidden', label: 'Hidden', count: hiddenCount },
+              { id: 'locked', label: 'Locked', count: lockedCount },
+            ] as const
+          ).map((chip) => {
+            const active = statusFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                data-testid={`layer-filter-chip-${chip.id}`}
+                aria-pressed={active}
+                onClick={() => setStatusFilter(chip.id)}
+                className={`h-7 px-1.5 rounded border text-[10px] font-medium flex items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#11181C] text-white border-[#11181C]'
+                    : 'bg-white text-[#5A6570] border-[#D8DCE0] hover:text-[#11181C] hover:border-[#9AA3AC]'
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span className={`font-mono tabular-nums ${active ? 'text-white/80' : 'text-[#68737D]'}`}>
+                  {chip.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Batch Actions for Filtered Layers */}
+        {(onBatchSetVisibility || onBatchSetLock) && filteredLayers.length > 0 && (
+          <div
+            role="group"
+            aria-label="Batch actions for filtered layers"
+            data-testid="layer-batch-actions"
+            className="flex items-center justify-between gap-1 px-2 py-1 bg-[#F8F9FA] border border-[#E4E6E8] rounded-md"
+          >
+            <span className="text-[10px] font-mono text-[#68737D] whitespace-nowrap truncate">
+              {hasActiveFilter ? `${filteredLayers.length} filtered:` : 'All layers:'}
             </span>
-            <button
-              type="button"
-              onClick={() => setLayerFilter('')}
-              className="text-[#1D4ED8] hover:underline"
-            >
-              Show all
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              {onBatchSetVisibility && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="batch-show-layers-btn"
+                    onClick={() => onBatchSetVisibility(filteredLayerIds, true)}
+                    title={`Show ${filteredLayers.length} matching layer(s)`}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-[#11181C] bg-white hover:bg-[#ECEAE4] border border-[#D8DCE0] rounded transition-colors"
+                  >
+                    <Eye className="w-2.5 h-2.5" aria-hidden="true" />
+                    Show
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="batch-hide-layers-btn"
+                    onClick={() => onBatchSetVisibility(filteredLayerIds, false)}
+                    title={`Hide ${filteredLayers.length} matching layer(s)`}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-[#11181C] bg-white hover:bg-[#ECEAE4] border border-[#D8DCE0] rounded transition-colors"
+                  >
+                    <EyeOff className="w-2.5 h-2.5" aria-hidden="true" />
+                    Hide
+                  </button>
+                </>
+              )}
+              {onBatchSetLock && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="batch-lock-layers-btn"
+                    onClick={() => onBatchSetLock(filteredLayerIds, true)}
+                    title={`Lock ${filteredLayers.length} matching layer(s)`}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-[#11181C] bg-white hover:bg-[#ECEAE4] border border-[#D8DCE0] rounded transition-colors"
+                  >
+                    <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                    Lock
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="batch-unlock-layers-btn"
+                    onClick={() => onBatchSetLock(filteredLayerIds, false)}
+                    title={`Unlock ${filteredLayers.length} matching layer(s)`}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-medium text-[#11181C] bg-white hover:bg-[#ECEAE4] border border-[#D8DCE0] rounded transition-colors"
+                  >
+                    <Unlock className="w-2.5 h-2.5" aria-hidden="true" />
+                    Unlock
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         )}
 
@@ -372,7 +546,7 @@ export function LayerStackPanel({
 
       <div
         data-tour="layer-stack"
-        className="flex-1 overflow-y-auto divide-y divide-[#EFEFEF]"
+        className="flex-1 overflow-y-auto divide-y divide-[#EFEFEF] pb-28 sm:pb-6"
         role="list"
         aria-label="Editable SVG layers"
         data-testid="svg-layer-list"
@@ -385,14 +559,18 @@ export function LayerStackPanel({
         ) : filteredLayers.length === 0 ? (
           <div className="p-6 text-center text-xs text-[#68737D] space-y-2">
             <Layers className="w-5 h-5 mx-auto text-[#9AA3AC]" aria-hidden="true" />
-            <p>No vector layers match &quot;{layerFilter}&quot;</p>
+            <p>
+              {layerFilter.trim()
+                ? `No ${statusFilter === 'all' ? 'vector' : statusFilter} layers match "${layerFilter}"`
+                : `No ${statusFilter} layers found`}
+            </p>
             <button
               type="button"
               data-testid="clear-layer-filter-btn"
-              onClick={() => setLayerFilter('')}
+              onClick={handleResetAllFilters}
               className="px-2.5 py-1 text-xs font-medium text-[#1D4ED8] bg-[#EFF6FF] hover:bg-[#DBEAFE] rounded border border-[#BFDBFE] transition-colors"
             >
-              Clear Filter
+              Reset Filters
             </button>
           </div>
         ) : (
@@ -587,6 +765,23 @@ export function LayerStackPanel({
                       )}
                     </button>
                   </StudioTooltip>
+                  {onRemoveLayer && (
+                    <StudioTooltip
+                      label={layer.locked ? 'Unlock to remove' : `Remove ${layer.label}`}
+                      hint="Delete unwanted shape or artifact (Ctrl+Z to undo)"
+                    >
+                      <button
+                        type="button"
+                        disabled={layer.locked}
+                        data-testid={`remove-layer-btn-${layer.id}`}
+                        onClick={() => onRemoveLayer(layer.id)}
+                        aria-label={`Remove ${layer.label}`}
+                        className="p-1 rounded text-[#9AA3AC] hover:text-[#7D1416] hover:bg-[#FDF2F2] disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </StudioTooltip>
+                  )}
                 </div>
               </div>
             );

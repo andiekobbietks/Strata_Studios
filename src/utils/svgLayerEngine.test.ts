@@ -3,11 +3,16 @@ import assert from 'node:assert/strict';
 import {
   applyEditionPreset,
   applySpotPlateIsolation,
+  buildStandaloneLayerFilename,
   countVisibleLayers,
+  formatSvgBlendModeStyle,
   humanizeLayerId,
   moveLayerIndex,
   normalizeHexColor,
+  normalizeLayerBlendMode,
+  removeLayersByIds,
   reorderLayer,
+  resolveExportableSelectedLayers,
   shouldReorderLayerIds,
   toggleLayerLock,
   toggleLayerVisibility,
@@ -172,3 +177,66 @@ test('shouldReorderLayerIds returns false when DOM order already matches paint o
   assert.equal(shouldReorderLayerIds(matchingOrder, reordered), true);
 });
 
+test('removeLayersByIds cleanly deletes targeted artifact layers without mutating others', () => {
+  const pruned = removeLayersByIds(sampleLayers, ['layer-gold-shadow', 'layer-inner-trim']);
+  assert.deepEqual(
+    pruned.map((l) => l.id),
+    ['layer-crest-backing', 'layer-outer-frame']
+  );
+  assert.equal(sampleLayers.length, 4);
+});
+
+test('buildStandaloneLayerFilename generates OS-safe slugs and deduplicates collisions', () => {
+  const used = new Set<string>();
+  const f1 = buildStandaloneLayerFilename('Nostalgia D\'Italia', 'Outer Forest Frame', 'layer-1', used);
+  const f2 = buildStandaloneLayerFilename('Nostalgia D\'Italia', 'Outer Forest Frame', 'layer-2', used);
+  const f3 = buildStandaloneLayerFilename('Sharon Kostini', '   ', 'layer-custom_9', used);
+
+  assert.equal(f1, 'nostalgia-d-italia-outer-forest-frame.svg');
+  assert.equal(f2, 'nostalgia-d-italia-outer-forest-frame-2.svg');
+  assert.equal(f3, 'sharon-kostini-layer-custom-9.svg');
+});
+
+test('resolveExportableSelectedLayers returns selected layers in stack order with single fallback', () => {
+  const multi = resolveExportableSelectedLayers(
+    sampleLayers,
+    ['layer-gold-shadow', 'layer-outer-frame', 'missing-id'],
+    'layer-crest-backing'
+  );
+  assert.deepEqual(
+    multi.map((l) => l.id),
+    ['layer-outer-frame', 'layer-gold-shadow']
+  );
+
+  const fallback = resolveExportableSelectedLayers(sampleLayers, [], 'layer-inner-trim');
+  assert.deepEqual(
+    fallback.map((l) => l.id),
+    ['layer-inner-trim']
+  );
+
+  const empty = resolveExportableSelectedLayers(sampleLayers, [], null);
+  assert.equal(empty.length, 0);
+});
+
+test('blend mode helpers normalize modes, format inline SVG CSS, and patch layers safely', () => {
+  assert.equal(normalizeLayerBlendMode('MULTIPLY'), 'multiply');
+  assert.equal(normalizeLayerBlendMode('overlay'), 'overlay');
+  assert.equal(normalizeLayerBlendMode('screen'), 'screen');
+  assert.equal(normalizeLayerBlendMode('invalid-mode'), 'normal');
+  assert.equal(normalizeLayerBlendMode(undefined), 'normal');
+
+  assert.equal(formatSvgBlendModeStyle('normal'), null);
+  assert.equal(formatSvgBlendModeStyle('multiply'), 'mix-blend-mode: multiply;');
+  assert.equal(formatSvgBlendModeStyle('screen'), 'mix-blend-mode: screen;');
+
+  const updated = updateLayerProperties(sampleLayers, 'layer-inner-trim', {
+    blendMode: 'overlay',
+  });
+  assert.equal(updated[2].blendMode, 'overlay');
+  assert.equal(updated[1].blendMode, undefined);
+
+  const sanitizedFallback = updateLayerProperties(updated, 'layer-inner-trim', {
+    blendMode: 'color-dodge' as any,
+  });
+  assert.equal(sanitizedFallback[2].blendMode, 'normal');
+});

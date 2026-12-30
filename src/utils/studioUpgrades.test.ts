@@ -312,7 +312,7 @@ test('ANDIEKOBBIETECH (AKTOps) brand profile includes Trust Blue, Pale Charge, M
   assert.deepEqual(DEFAULT_TM3_BY_BRAND.aktops.niceClasses, [9, 18, 25, 35, 42]);
 });
 
-test('visualSemanticsEngine classifies neon techwear vs monochrome vs heritage and returns 20 universal HD mockups', async () => {
+test('visualSemanticsEngine classifies neon techwear vs monochrome vs heritage and returns 21 universal HD mockups', async () => {
   const {
     analyzeVisualSemantics,
     getUniversalHdMockupCatalog,
@@ -323,7 +323,9 @@ test('visualSemanticsEngine classifies neon techwear vs monochrome vs heritage a
   assert.ok(logoGreenHsl.h >= 138 && logoGreenHsl.h <= 144, `Expected ~141° hue, got ${logoGreenHsl.h}`);
 
   const catalog = getUniversalHdMockupCatalog();
-  assert.equal(catalog.length, 20);
+  assert.equal(catalog.length, 21);
+  const easel = catalog.find((s) => s.id === 'event-welcome-easel');
+  assert.ok(easel && easel.isBoardSignage && easel.frameBounds);
 
   const techReport = analyzeVisualSemantics({
     plates: [
@@ -359,3 +361,273 @@ test('visualSemanticsEngine classifies neon techwear vs monochrome vs heritage a
   });
   assert.equal(heritageReport.archetype, 'heritage-craft');
 });
+
+test('Color-to-Alpha strips anti-aliased paper fringes, resists 1 dark corner artifact, and emits editable spatial element groups with even-odd holes', () => {
+  const width = 140;
+  const height = 100;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+
+  // Warm paper background (#F8F6F2)
+  for (let i = 0; i < width * height; i++) {
+    const off = i * 4;
+    rgba[off] = 248;
+    rgba[off + 1] = 246;
+    rgba[off + 2] = 242;
+    rgba[off + 3] = 255;
+  }
+
+  // Outlier dark block in top-right corner (should NOT trick median border estimator into thinking background is dark!)
+  for (let y = 0; y < 8; y++) {
+    for (let x = width - 8; x < width; x++) {
+      const off = (y * width + x) * 4;
+      rgba[off] = 18;
+      rgba[off + 1] = 18;
+      rgba[off + 2] = 18;
+    }
+  }
+
+  // Left motif: Deep ink ring ('O' with inner paper hole) + anti-aliased grey halo rim
+  for (let y = 20; y < 80; y++) {
+    for (let x = 14; x < 54; x++) {
+      const dist = Math.hypot(x - 34, y - 50);
+      const off = (y * width + x) * 4;
+      if (dist >= 8 && dist <= 16) {
+        rgba[off] = 12;
+        rgba[off + 1] = 12;
+        rgba[off + 2] = 14;
+      } else if ((dist > 6.5 && dist < 8) || (dist > 16 && dist < 17.5)) {
+        // Anti-aliased grey fringe blended against #F8F6F2 paper
+        rgba[off] = 165;
+        rgba[off + 1] = 164;
+        rgba[off + 2] = 162;
+      }
+    }
+  }
+
+  // Right motif (spatially separated): Deep Crimson swoosh (#7D1416) with anti-aliased pink/grey border
+  for (let y = 32; y < 68; y++) {
+    for (let x = 82; x < 126; x++) {
+      const dist = Math.hypot((x - 104) * 0.65, y - 50);
+      const off = (y * width + x) * 4;
+      if (dist <= 9) {
+        rgba[off] = 0x7d;
+        rgba[off + 1] = 0x14;
+        rgba[off + 2] = 0x16;
+      } else if (dist <= 10.6) {
+        rgba[off] = 198;
+        rgba[off + 1] = 145;
+        rgba[off + 2] = 144;
+      }
+    }
+  }
+
+  const q = quantizeSpotColors(rgba, width, height, 3, 236, true);
+  // Color-to-Alpha + halo cleanup should yield the 2 real ink colours (dark obsidian + crimson) and NOT spawn a spurious Warm Stone grey plate!
+  assert.ok(
+    q.palette.length >= 2 && q.palette.length <= 3,
+    `Expected clean 2–3 plate separation without grey halo confetti, got ${q.palette.length}`
+  );
+  const hasGreyHaloPlate = q.palette.some(([r, g, b]) => {
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    return lum > 140 && chroma < 25;
+  });
+  assert.equal(hasGreyHaloPlate, false, 'Color-to-Alpha must suppress grey anti-aliased halo plates');
+
+  const traced = traceRgbaToLayeredSvg(rgba, width, height, {
+    plateCount: 3,
+    bgThreshold: 236,
+    denoiseMinPoints: 6,
+    smoothness: 0.9,
+    colorToAlpha: true,
+    separationMode: 'elements',
+    brandName: 'House Of Us Verification',
+  });
+
+  // Should emit spatially separated <g id="layer-el-..."> groups (outer ring + outlier corner separated!)
+  const elGroupMatches = traced.svg.match(/<g id="layer-el-[^"]+"/g) ?? [];
+  assert.ok(
+    elGroupMatches.length >= 2,
+    `Expected >= 2 individually removable element groups, got ${elGroupMatches.length}`
+  );
+  assert.ok(
+    traced.svg.includes('fill-rule="evenodd"'),
+    'Compound outer + hole shapes should preserve even-odd winding'
+  );
+  // Every emitted element <g> should still map to a valid spot plate tag for Sheet 7 PDF compilation
+  const plateTags = traced.svg.match(/data-plate="(ink|green|burgundy|gold)"/g) ?? [];
+  assert.ok(plateTags.length >= 2, 'Element groups must retain spot plate tags for Sheet 7');
+
+  // Verify buildUkipoVectorPdf handles multiple element layers sharing a spot plate slot on Sheet 7
+  const pdfBytes = buildUkipoVectorPdf({
+    brandTitle: 'Multi-Element Spot Plate Test',
+    author: 'Strata Studio',
+    viewBoxWidth: 800,
+    viewBoxHeight: 640,
+    layers: [
+      {
+        id: 'layer-el-1-1-ink',
+        plate: 'ink',
+        paths: ['M 100 100 C 120 100 140 120 140 140 Z'],
+        fill: '#0B0B0B',
+        stroke: null,
+        fillRule: 'evenodd',
+      },
+      {
+        id: 'layer-el-1-2-ink',
+        plate: 'ink',
+        paths: ['M 400 100 C 420 100 440 120 440 140 Z'],
+        fill: '#0B0B0B',
+        stroke: null,
+        fillRule: 'evenodd',
+      },
+      {
+        id: 'layer-el-2-1-burgundy',
+        plate: 'burgundy',
+        paths: ['M 250 300 C 290 300 310 340 310 360 Z'],
+        fill: '#7D1416',
+        stroke: null,
+        fillRule: 'evenodd',
+      },
+    ],
+    sheets: [
+      {
+        pageNumber: 7,
+        totalPages: 9,
+        title: '7. SCREENPRINT & FOIL SEPARATION PLATES',
+        subtitle: 'Spot exposure plates',
+        footerLeft: 'Multi-Element Spot Plate Test',
+        pageBg: '#FFFFFF',
+        headerDark: false,
+        mode: 'spot-plates',
+        spotPlateLabels: [
+          { plate: 'ink', title: 'PLATE 1 | OBSIDIAN INK' },
+          { plate: 'burgundy', title: 'PLATE 2 | DEEP CRIMSON' },
+        ],
+      },
+    ],
+  });
+  const pdfText = new TextDecoder('latin1').decode(pdfBytes);
+  assert.ok(pdfText.startsWith('%PDF-1.4'));
+  assert.ok(pdfText.includes('PLATE 1 | OBSIDIAN INK'));
+});
+
+test('buildVectorTraceCleanupSteps explains 1440px Ultra, Color-to-Alpha, and 2-3 Plates in plain English with valid targets', async () => {
+  const { buildVectorTraceCleanupSteps } = await import('./driverTourEngine');
+
+  const loadedSteps = buildVectorTraceCleanupSteps(true);
+  assert.equal(loadedSteps.length, 5);
+  assert.equal(loadedSteps[0].element, '[data-tour="hub-upload-logo"]');
+  assert.equal(loadedSteps[1].element, '[data-tour="hub-res-group"]');
+  assert.equal(loadedSteps[2].element, '[data-tour="hub-color-to-alpha"]');
+  assert.equal(loadedSteps[3].element, '[data-tour="hub-plates-group"]');
+  assert.equal(loadedSteps[4].element, '[data-tour="hub-edit-elements"]');
+
+  assert.ok(loadedSteps[1].description.includes('1440px Ultra'));
+  assert.ok(loadedSteps[2].description.includes('Color-to-Alpha matte'));
+  assert.ok(loadedSteps[3].description.includes('2 or 3') || loadedSteps[3].title.includes('2 or 3'));
+
+  for (const step of loadedSteps) {
+    assert.ok(step.expandLabel.length > 5);
+    assert.ok(step.useCases.length >= 2);
+    assert.ok(step.sequenceTip.length > 10);
+  }
+
+  const emptySteps = buildVectorTraceCleanupSteps(false);
+  assert.equal(emptySteps.length, 5);
+  assert.equal(emptySteps[0].element, '[data-tour="hub-upload-logo"]');
+  assert.equal(emptySteps[1].element, undefined);
+  assert.equal(emptySteps[2].element, undefined);
+  assert.equal(emptySteps[3].element, undefined);
+  assert.equal(emptySteps[4].element, undefined);
+});
+
+test('TTF-sharp tracer renders round letter O without straight L chords, keeps serif T corners crisp, preserves 1px hairlines, and eliminates grey border triangles', () => {
+  const width = 280;
+  const height = 160;
+  const rgba = new Uint8ClampedArray(width * height * 4);
+
+  // Pure white paper background
+  for (let i = 0; i < width * height; i++) {
+    const o = i * 4;
+    rgba[o] = 255;
+    rgba[o + 1] = 255;
+    rgba[o + 2] = 255;
+    rgba[o + 3] = 255;
+  }
+
+  // Draw crisp anti-aliased letter 'O' with thin 1.5px left/right hairline & thicker top/bottom
+  const cx = 75;
+  const cy = 80;
+  for (let y = 24; y <= 136; y++) {
+    for (let x = 25; x <= 125; x++) {
+      const rx = (x - cx) / 36;
+      const ry = (y - cy) / 42;
+      const r = Math.hypot(rx, ry);
+      // Outer r <= 1.0, inner hole r >= 0.72 -> thin vertical sides (~10px -> wait let's make thinner!)
+      const distOuter = (r - 1.0) * 38;
+      const distInner = (0.86 - r) * 38;
+      const signedDist = Math.max(distOuter, distInner); // <= 0 inside ring
+      let ink = 0;
+      if (signedDist <= -0.6) ink = 1;
+      else if (signedDist < 0.8) ink = (0.8 - signedDist) / 1.4;
+      if (ink > 0) {
+        const val = Math.round(255 * (1 - ink) + 10 * ink);
+        const o = (y * width + x) * 4;
+        rgba[o] = val;
+        rgba[o + 1] = val;
+        rgba[o + 2] = val;
+      }
+    }
+  }
+
+  // Draw serif letter 'T' with crisp 90-degree serif brackets & medium-grey anti-aliased fringe
+  const paintRect = (x0: number, y0: number, x1: number, y1: number) => {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const o = (y * width + x) * 4;
+        rgba[o] = 10;
+        rgba[o + 1] = 10;
+        rgba[o + 2] = 10;
+      }
+    }
+  };
+  paintRect(160, 38, 240, 48); // Top crossbar
+  paintRect(195, 48, 205, 122); // Stem
+  paintRect(182, 114, 218, 122); // Bottom serif
+  // Add realistic anti-aliased mid-grey pixels (rgb 170,170,170) along top/side edges of T
+  for (let x = 159; x <= 241; x++) {
+    const oTop = (37 * width + x) * 4;
+    const oBot = (49 * width + x) * 4;
+    rgba[oTop] = rgba[oTop + 1] = rgba[oTop + 2] = 170;
+    rgba[oBot] = rgba[oBot + 1] = rgba[oBot + 2] = 170;
+  }
+
+  const traced = traceRgbaToLayeredSvg(rgba, width, height, {
+    plateCount: 3, // Even though 3 plates requested, grey halo around 1-colour text MUST NOT create a grey plate!
+    bgThreshold: 236,
+    denoiseMinPoints: 6,
+    smoothness: 0.65,
+    colorToAlpha: true,
+    separationMode: 'elements',
+    brandName: 'TTF Font Sharpness Test',
+  });
+
+  // 1. Zero grey fringe plate spawned from anti-aliased luma ~170 borders
+  assert.equal(traced.plates.length, 1, 'Single-ink anti-aliased typography must stay 1 clean ink plate without Warm Stone triangles');
+
+  // 2. Both letter 'O' and letter 'T' survive cleanly
+  const paths = traced.svg.match(/<path d="([^"]+)"/g) ?? [];
+  assert.ok(paths.length >= 2, `Expected both 'O' and 'T' paths, got ${paths.length}`);
+
+  // 3. Round letter 'O' uses smooth cubic Bezier curves ('C') and NOT polygonal 'L' chords
+  const oPath = paths.find((p) => !p.includes(' L ') && p.includes(' C '));
+  assert.ok(oPath, 'Smooth closed oval O should trace entirely with G1 cubic Beziers (no straight L facets)');
+
+  // 4. Serif letter 'T' preserves straight 'L' stem/serif lines cleanly
+  const tPath = paths.find((p) => p.includes(' L '));
+  assert.ok(tPath, 'Serif letter T should emit crisp straight L stem/serif edges');
+});
+
+
+

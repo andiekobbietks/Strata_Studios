@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   AlertCircle,
   Columns2,
+  Crop,
   FileImage,
   LayoutGrid,
   Layers,
@@ -12,6 +13,7 @@ import {
   Plus,
   Redo2,
   RotateCcw,
+  SplitSquareHorizontal,
   Type,
   Undo2,
   X,
@@ -23,6 +25,7 @@ import {
   type AlignmentGuide,
   type CanvasRenderSettings,
   type LayerBounds,
+  type RasterCompositeLayerState,
   type SvgLayerItem,
   type SvgTextItem,
 } from '../utils/svgLayerEngine';
@@ -35,9 +38,31 @@ import type { BrandProfile } from '../data/brandProfiles';
 import type { EditionPresetId } from '../data/nostalgiaCrest';
 import type { RasterLayerItem } from './RasterStackPanel';
 import { StudioTooltip } from './StudioTooltip';
+import { VectorCleanupComparator } from './VectorCleanupComparator';
 
 export type ArtboardViewMode = 'svg' | 'split' | 'pdf' | 'gallery' | 'raster';
 export type ArtworkMode = 'exact-pdf' | 'editable-text';
+
+const CROP_PRESET_OPTIONS = ['1:1', '9:16', '16:9', '4:5', '3:4', '4:3'] as const;
+
+function computeCropFramePct(ratioStr: string, stageRatio = 5 / 4): {
+  widthPct: number;
+  heightPct: number;
+} {
+  const parts = ratioStr.split(':').map(Number);
+  const targetRatio =
+    parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : stageRatio;
+  if (targetRatio >= stageRatio) {
+    return {
+      widthPct: 100,
+      heightPct: Math.max(12, Math.min(100, (stageRatio / targetRatio) * 100)),
+    };
+  }
+  return {
+    widthPct: Math.max(12, Math.min(100, (targetRatio / stageRatio) * 100)),
+    heightPct: 100,
+  };
+}
 
 interface LiveAnimatedSvgStageProps {
   baseSvg: string;
@@ -388,6 +413,7 @@ interface ArtboardCanvasProps {
   sourcePreviewUrl: string | null;
   sourceTitle: string;
   rasterLayers: RasterLayerItem[];
+  rasterComposite?: RasterCompositeLayerState;
   isGenerating: 'svg' | 'raster' | 'cutout' | null;
   errorBanner: string | null;
   onDismissError: () => void;
@@ -403,6 +429,15 @@ interface ArtboardCanvasProps {
   onResizeTransformScale?: (scaleFactor: number) => void;
   onReportBounds?: (bounds: Record<string, LayerBounds>, artboard: { width: number; height: number }) => void;
   onApplyPresetFromGallery: (presetId: EditionPresetId) => void;
+  cropAspectRatio?: string;
+  showCropFrame?: boolean;
+  onChangeCropAspectRatio?: (ratio: string) => void;
+  onToggleCropFrame?: (show: boolean) => void;
+  cleanupBeforeSvg?: string | null;
+  cleanupCompareLabel?: string;
+  cleanupCompareActive?: boolean;
+  onToggleCleanupCompare?: (active: boolean) => void;
+  onRevertCleanup?: () => void;
 }
 
 export function ArtboardCanvas({
@@ -423,6 +458,7 @@ export function ArtboardCanvas({
   sourcePreviewUrl,
   sourceTitle,
   rasterLayers,
+  rasterComposite,
   isGenerating,
   errorBanner,
   onDismissError,
@@ -438,6 +474,15 @@ export function ArtboardCanvas({
   onResizeTransformScale,
   onReportBounds,
   onApplyPresetFromGallery,
+  cropAspectRatio = '1:1',
+  showCropFrame = false,
+  onChangeCropAspectRatio,
+  onToggleCropFrame,
+  cleanupBeforeSvg = null,
+  cleanupCompareLabel = 'Vector Cleanup',
+  cleanupCompareActive = false,
+  onToggleCleanupCompare,
+  onRevertCleanup,
 }: ArtboardCanvasProps) {
   const effectiveSelectedIds =
     selectedLayerIds && selectedLayerIds.length > 0
@@ -449,6 +494,10 @@ export function ArtboardCanvas({
     ? undefined
     : { backgroundColor: settings.canvasBg };
   const activePlateMeta = brand.spotPlates.find((p) => p.id === settings.activePlate);
+  const cropFrameBox = useMemo(
+    () => computeCropFramePct(cropAspectRatio, 5 / 4),
+    [cropAspectRatio]
+  );
 
   // Compile all 9 production editions live only when Side-by-Side Gallery View is active
   const galleryEditions = useMemo(() => {
@@ -616,6 +665,27 @@ export function ArtboardCanvas({
               </button>
             </StudioTooltip>
           </div>
+          {cleanupBeforeSvg && onToggleCleanupCompare && (
+            <StudioTooltip
+              label="Compare Before & After Cleanup"
+              hint="Drag curtain slider to inspect removed flecks or live font swap"
+            >
+              <button
+                type="button"
+                data-testid="toggle-cleanup-compare-btn"
+                aria-pressed={cleanupCompareActive}
+                onClick={() => onToggleCleanupCompare(!cleanupCompareActive)}
+                className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                  cleanupCompareActive
+                    ? 'bg-[#752C2D] border-[#752C2D] text-white'
+                    : 'bg-[#FDF2F2] border-[#E5B8B9] text-[#752C2D] hover:bg-[#F9E3E3]'
+                }`}
+              >
+                <SplitSquareHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Compare</span>
+              </button>
+            </StudioTooltip>
+          )}
         </div>
 
         {/* Backdrop Surface Swatches */}
@@ -648,6 +718,58 @@ export function ArtboardCanvas({
             );
           })}
         </div>
+
+        {/* Crop Frame Preset Selector */}
+        {onChangeCropAspectRatio && onToggleCropFrame && (
+          <div
+            role="group"
+            aria-label="Live crop frame overlay"
+            data-testid="artboard-crop-frame-controls"
+            className="hidden md:flex items-center gap-1 shrink-0"
+          >
+            <StudioTooltip
+              label={showCropFrame ? `Hide ${cropAspectRatio} crop frame` : `Show ${cropAspectRatio} crop frame`}
+              hint="Non-destructive artboard guides · press keys 1–6 to switch ratios"
+            >
+              <button
+                type="button"
+                data-testid="toggle-crop-frame-btn"
+                aria-pressed={showCropFrame}
+                onClick={() => onToggleCropFrame(!showCropFrame)}
+                className={`inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap ${
+                  showCropFrame
+                    ? 'bg-[#11181C] text-white border-[#11181C]'
+                    : 'bg-[#F8F9FA] text-[#5A6570] border-[#D8DCE0] hover:text-[#11181C]'
+                }`}
+              >
+                <Crop className="w-3 h-3" aria-hidden="true" />
+                <span className="font-mono">{showCropFrame ? cropAspectRatio : 'Crop'}</span>
+              </button>
+            </StudioTooltip>
+            <select
+              aria-label="Crop frame aspect ratio"
+              data-testid="crop-frame-ratio-select"
+              value={showCropFrame ? cropAspectRatio : 'off'}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === 'off') {
+                  onToggleCropFrame(false);
+                } else {
+                  onChangeCropAspectRatio(val);
+                  onToggleCropFrame(true);
+                }
+              }}
+              className="h-6 px-1 text-[10px] font-mono text-[#11181C] bg-[#F8F9FA] border border-[#D8DCE0] rounded focus:outline-none focus:border-[#11181C]"
+            >
+              <option value="off">Off</option>
+              {CROP_PRESET_OPTIONS.map((ratio) => (
+                <option key={ratio} value={ratio}>
+                  {ratio}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         {/* Undo/Redo + Zoom & Reset Controls */}
         <div className="flex items-center gap-0.5 shrink-0">
@@ -872,7 +994,10 @@ export function ArtboardCanvas({
                     key={layer.index}
                     src={layer.dataUrl}
                     alt={layer.name}
-                    style={{ opacity: layer.opacity }}
+                    style={{
+                      opacity: layer.opacity,
+                      mixBlendMode: layer.blendMode ?? 'normal',
+                    }}
                     className="absolute inset-0 w-full h-full object-contain pointer-events-none"
                   />
                 )
@@ -925,27 +1050,108 @@ export function ArtboardCanvas({
               />
             </div>
           </div>
+        ) : cleanupCompareActive && cleanupBeforeSvg && onToggleCleanupCompare && onRevertCleanup ? (
+          <VectorCleanupComparator
+            label={cleanupCompareLabel}
+            beforeSvg={cleanupBeforeSvg}
+            afterSvg={buildCompiledSvg(baseSvg, layers, textItems, settings, null, true)}
+            stageBgStyle={stageStyle ?? {}}
+            checkerboard={settings.checkerboard}
+            onRevert={onRevertCleanup}
+            onClose={() => onToggleCleanupCompare(false)}
+          />
         ) : (
           <div
             className="w-full max-w-[760px] transition-transform duration-150"
             style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
           >
-            <LiveAnimatedSvgStage
-              baseSvg={baseSvg}
-              layers={layers}
-              textItems={textItems}
-              settings={settings}
-              selectedLayerIds={effectiveSelectedIds}
-              showTransformBox={effectiveSelectedIds.length > 0}
-              onDragTransformDelta={onDragTransformDelta}
-              onResizeTransformScale={onResizeTransformScale}
-              onReportBounds={onReportBounds}
-              className={`w-full aspect-[5/4] border border-[#D8DCE0] rounded-md p-4 sm:p-6 overflow-hidden ${
+            <div
+              className={`relative isolate border border-[#D8DCE0] rounded-md overflow-hidden aspect-[5/4] ${
                 settings.checkerboard ? 'artboard-checkerboard' : ''
               }`}
               style={stageStyle}
-              onCanvasSelectLayer={onCanvasSelectLayer}
-            />
+            >
+              {rasterComposite?.visible &&
+                rasterComposite.imageUrl &&
+                rasterComposite.placement === 'below' && (
+                  <img
+                    src={rasterComposite.imageUrl}
+                    alt={rasterComposite.label}
+                    data-testid="artboard-raster-composite-img"
+                    style={{
+                      opacity: rasterComposite.opacity,
+                      mixBlendMode: rasterComposite.blendMode,
+                    }}
+                    className="pointer-events-none absolute inset-0 z-0 w-full h-full object-contain p-4 sm:p-6"
+                  />
+                )}
+
+              <LiveAnimatedSvgStage
+                baseSvg={baseSvg}
+                layers={layers}
+                textItems={textItems}
+                settings={settings}
+                selectedLayerIds={effectiveSelectedIds}
+                showTransformBox={effectiveSelectedIds.length > 0}
+                onDragTransformDelta={onDragTransformDelta}
+                onResizeTransformScale={onResizeTransformScale}
+                onReportBounds={onReportBounds}
+                className="relative z-[1] w-full h-full p-4 sm:p-6 overflow-hidden"
+                onCanvasSelectLayer={onCanvasSelectLayer}
+              />
+
+              {rasterComposite?.visible &&
+                rasterComposite.imageUrl &&
+                rasterComposite.placement === 'above' && (
+                  <img
+                    src={rasterComposite.imageUrl}
+                    alt={rasterComposite.label}
+                    data-testid="artboard-raster-composite-img"
+                    style={{
+                      opacity: rasterComposite.opacity,
+                      mixBlendMode: rasterComposite.blendMode,
+                    }}
+                    className="pointer-events-none absolute inset-0 z-[5] w-full h-full object-contain p-4 sm:p-6"
+                  />
+                )}
+
+              {showCropFrame && (
+                <div
+                  data-testid="artboard-crop-frame-overlay"
+                  aria-label={`Live ${cropAspectRatio} crop frame guide`}
+                  className="pointer-events-none absolute inset-0 overflow-hidden rounded-md z-10"
+                >
+                  <div
+                    className="absolute transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] border border-white/90"
+                    style={{
+                      left: '50%',
+                      top: '50%',
+                      width: `${cropFrameBox.widthPct}%`,
+                      height: `${cropFrameBox.heightPct}%`,
+                      transform: 'translate(-50%, -50%)',
+                      boxShadow: '0 0 0 9999px rgba(17, 24, 28, 0.48)',
+                    }}
+                  >
+                    {/* Rule-of-thirds hairlines */}
+                    <div className="absolute inset-y-0 left-1/3 w-px bg-white/35" />
+                    <div className="absolute inset-y-0 left-2/3 w-px bg-white/35" />
+                    <div className="absolute inset-x-0 top-1/3 h-px bg-white/35" />
+                    <div className="absolute inset-x-0 top-2/3 h-px bg-white/35" />
+
+                    {/* Corner brackets */}
+                    <span className="absolute -top-px -left-px w-3.5 h-3.5 border-t-2 border-l-2 border-white" />
+                    <span className="absolute -top-px -right-px w-3.5 h-3.5 border-t-2 border-r-2 border-white" />
+                    <span className="absolute -bottom-px -left-px w-3.5 h-3.5 border-b-2 border-l-2 border-white" />
+                    <span className="absolute -bottom-px -right-px w-3.5 h-3.5 border-b-2 border-r-2 border-white" />
+
+                    {/* Ratio badge */}
+                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#11181C]/90 text-white text-[10px] font-mono tabular-nums tracking-tight border border-white/25">
+                      {cropAspectRatio} crop frame
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
             <div className="mt-2.5 flex items-center justify-between gap-4 text-[11px] text-[#68737D]">
               <span className="truncate">
                 {artworkMode === 'exact-pdf'

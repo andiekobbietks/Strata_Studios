@@ -262,6 +262,155 @@ export function KeyboardShortcutsModal({
     );
   }, [searchQuery, shortcuts]);
 
+  const filteredNavigation = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return SHORTCUT_ACTION_DEFINITIONS.filter(
+      (d) =>
+        d.category === 'navigation' &&
+        (!q ||
+          d.label.toLowerCase().includes(q) ||
+          d.id.includes(q) ||
+          d.tabId?.includes(q) ||
+          shortcuts[d.id]?.key.toLowerCase().includes(q))
+    );
+  }, [searchQuery, shortcuts]);
+
+  const filteredNudge = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return SHORTCUT_ACTION_DEFINITIONS.filter(
+      (d) =>
+        d.category === 'nudge' &&
+        (!q ||
+          d.label.toLowerCase().includes(q) ||
+          d.id.includes(q) ||
+          d.description.toLowerCase().includes(q) ||
+          shortcuts[d.id]?.key.toLowerCase().includes(q))
+    );
+  }, [searchQuery, shortcuts]);
+
+  const renderShortcutRow = (def: ShortcutActionMeta) => {
+    const binding = shortcuts[def.id] ?? DEFAULT_STUDIO_SHORTCUTS[def.id];
+    const isDefault =
+      binding.key === DEFAULT_STUDIO_SHORTCUTS[def.id].key &&
+      Boolean(binding.ctrlOrCmd) === Boolean(DEFAULT_STUDIO_SHORTCUTS[def.id].ctrlOrCmd) &&
+      Boolean(binding.shift) === Boolean(DEFAULT_STUDIO_SHORTCUTS[def.id].shift) &&
+      Boolean(binding.alt) === Boolean(DEFAULT_STUDIO_SHORTCUTS[def.id].alt);
+    const isRecording = recordingAction === def.id;
+    const badgeParts = getShortcutBadgeParts(binding);
+
+    return (
+      <div
+        key={def.id}
+        data-testid={`shortcut-row-${def.id}`}
+        className={`p-3 transition-colors ${
+          isRecording ? 'bg-[#EFF6FF] border-l-4 border-l-[#1D4ED8]' : 'hover:bg-white'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-[#11181C]">
+                {def.label}
+              </span>
+              {def.aspectRatio && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[#F2F4F6] text-[#5A6570] rounded border border-[#D8DCE0]">
+                  {def.aspectRatio}
+                </span>
+              )}
+              {!isDefault && (
+                <span className="px-1.5 py-0.5 text-[10px] font-mono bg-[#FFEDD5] text-[#9A3412] rounded border border-[#FED7AA]">
+                  Custom
+                </span>
+              )}
+              {activeDuplicateConflicts.has(def.id) && (
+                <span
+                  data-testid={`conflict-badge-${def.id}`}
+                  className="px-1.5 py-0.5 text-[10px] font-mono bg-[#FEF2F2] text-[#991B1B] rounded border border-[#FECACA] inline-flex items-center gap-1 font-semibold"
+                >
+                  <AlertCircle className="w-3 h-3 text-[#DC2626]" aria-hidden="true" />
+                  Duplicate key ({SHORTCUT_ACTION_DEFINITIONS.find((d) => d.id === activeDuplicateConflicts.get(def.id))?.label})
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-[#5A6570] mt-0.5">
+              {def.description}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isRecording ? (
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#1D4ED8] text-white text-xs font-mono animate-pulse">
+                  <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+                  Press key combo...
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRecordingAction(null)}
+                  className="px-2 py-1 text-xs text-[#5A6570] hover:text-[#11181C] bg-white border border-[#D8DCE0] rounded"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecordingAction(def.id);
+                    setConflictWarning(null);
+                  }}
+                  title="Click to customize this key binding"
+                  className="inline-flex items-center gap-1 font-mono text-xs cursor-pointer hover:opacity-80 transition-opacity"
+                >
+                  {badgeParts.modifiers.map((mod) => (
+                    <kbd
+                      key={mod}
+                      className="px-2 py-1 bg-white border border-[#D8DCE0] rounded font-semibold shadow-2xs text-[#11181C]"
+                    >
+                      {mod}
+                    </kbd>
+                  ))}
+                  {badgeParts.modifiers.length > 0 && (
+                    <span className="text-[#68737D]">+</span>
+                  )}
+                  <kbd className="px-2.5 py-1 bg-white border border-[#11181C] rounded font-bold shadow-2xs text-[#11181C]">
+                    {badgeParts.key}
+                  </kbd>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid={`edit-shortcut-${def.id}`}
+                  onClick={() => {
+                    setRecordingAction(def.id);
+                    setConflictWarning(null);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#1D4ED8] hover:bg-[#EFF6FF] border border-[#BFDBFE] rounded transition-colors"
+                >
+                  <Edit2 className="w-3 h-3" aria-hidden="true" />
+                  Change
+                </button>
+
+                {!isDefault && (
+                  <StudioTooltip label="Reset to default binding">
+                    <button
+                      type="button"
+                      onClick={() => handleResetSingle(def.id)}
+                      className="p-1 text-[#5A6570] hover:text-[#11181C] hover:bg-[#ECEAE4] rounded"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </StudioTooltip>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   if (!open) return null;
 
   return (
@@ -298,7 +447,7 @@ export function KeyboardShortcutsModal({
               Keyboard Shortcuts &amp; Custom Key Bindings
             </h2>
             <p className="text-xs text-[#5A6570] mt-0.5">
-              Click &quot;Customize&quot; or click any key badge to record your preferred keys for Undo, Redo, and Cropping Presets.
+              Click &quot;Change&quot; or any key badge to record keys for Undo, Redo, Crop Frames, Tab Switching, and Layer Nudging.
             </p>
           </div>
           <button
@@ -732,7 +881,41 @@ export function KeyboardShortcutsModal({
             </div>
           )}
 
-          {/* Section 3: Navigation & Modals */}
+          {/* Section 3: Tab Switching */}
+          {filteredNavigation.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-[#11181C] uppercase tracking-wider font-mono">
+                  Workspace Tab Switching
+                </h3>
+                <span className="text-[11px] text-[#5A6570]">
+                  Jump across Studio workspaces
+                </span>
+              </div>
+              <div className="border border-[#E4E6E8] rounded-md divide-y divide-[#EFEFEF] bg-[#FAFBFC] overflow-hidden">
+                {filteredNavigation.map(renderShortcutRow)}
+              </div>
+            </div>
+          )}
+
+          {/* Section 4: Layer Nudging */}
+          {filteredNudge.length > 0 && (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-[#11181C] uppercase tracking-wider font-mono">
+                  Layer Nudging
+                </h3>
+                <span className="text-[11px] text-[#5A6570]">
+                  1px step · hold Shift for 10px
+                </span>
+              </div>
+              <div className="border border-[#E4E6E8] rounded-md divide-y divide-[#EFEFEF] bg-[#FAFBFC] overflow-hidden">
+                {filteredNudge.map(renderShortcutRow)}
+              </div>
+            </div>
+          )}
+
+          {/* Section 5: Fixed Navigation & Modals */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-semibold text-[#11181C] uppercase tracking-wider font-mono">
               Fixed Navigation &amp; Dialog Shortcuts

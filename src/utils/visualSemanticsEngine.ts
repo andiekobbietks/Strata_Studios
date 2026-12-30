@@ -20,9 +20,98 @@ export type VisualArchetype =
 
 export type InkPolarity = 'dark-ground' | 'light-ground' | 'balanced';
 
+export type FitTierKey = 'best' | 'strong' | 'auto-adjusted' | 'good';
+
+export interface FitTierMeta {
+  key: FitTierKey;
+  label: string;
+  shortLabel: string;
+  description: string;
+  badgeClasses: string;
+  darkBadgeClasses: string;
+}
+
+export const FIT_TIER_GUIDE: FitTierMeta[] = [
+  {
+    key: 'best',
+    label: 'Best Match',
+    shortLabel: 'Best',
+    description: 'Strongest polarity and style alignment for this artwork with no heavy ink adjustments needed.',
+    badgeClasses: 'bg-[#E8F5EC] text-[#1C381D] border-[#B7E1C4]',
+    darkBadgeClasses: 'bg-[#19E660]/15 text-[#7BF7A8] border-[#19E660]/40',
+  },
+  {
+    key: 'strong',
+    label: 'Strong Match',
+    shortLabel: 'Strong',
+    description: 'High visual legibility across the mockup surface with balanced contrast and clean vector scaling.',
+    badgeClasses: 'bg-[#EFF6FF] text-[#1E3A8A] border-[#BFDBFE]',
+    darkBadgeClasses: 'bg-[#3B82F6]/15 text-[#93C5FD] border-[#3B82F6]/40',
+  },
+  {
+    key: 'auto-adjusted',
+    label: 'Auto-Adjusted',
+    shortLabel: 'Auto',
+    description: 'Uses an alternate ink edition (monochrome, cream, or gold) to stay legible on this surface.',
+    badgeClasses: 'bg-[#FFFBEB] text-[#92400E] border-[#FDE68A]',
+    darkBadgeClasses: 'bg-[#F59E0B]/15 text-[#FCD34D] border-[#F59E0B]/40',
+  },
+  {
+    key: 'good',
+    label: 'Good Match',
+    shortLabel: 'Good',
+    description: 'Compatible placement zone ready for manual colour, scale, or placement tuning.',
+    badgeClasses: 'bg-[#F2F4F6] text-[#374151] border-[#D8DCE0]',
+    darkBadgeClasses: 'bg-white/10 text-[#E2E8F0] border-white/25',
+  },
+];
+
+export function getFitTier(score: number, recommendedInkMode: MockupInkMode): FitTierMeta {
+  if (score >= 94 && (recommendedInkMode === 'auto' || recommendedInkMode === 'live')) {
+    return FIT_TIER_GUIDE[0];
+  }
+  if (score >= 88 && (recommendedInkMode === 'auto' || recommendedInkMode === 'live')) {
+    return FIT_TIER_GUIDE[1];
+  }
+  if (recommendedInkMode !== 'auto' && recommendedInkMode !== 'live') {
+    return FIT_TIER_GUIDE[2];
+  }
+  return FIT_TIER_GUIDE[3];
+}
+
+function hexToRelativeLuminance(hex: string): number {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean.padEnd(6, '0').slice(0, 6);
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const r = toLinear(parseInt(full.slice(0, 2), 16) || 0);
+  const g = toLinear(parseInt(full.slice(2, 4), 16) || 0);
+  const b = toLinear(parseInt(full.slice(4, 6), 16) || 0);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function estimateContrastRatio(fgHex: string, bgHex: string): number {
+  const l1 = hexToRelativeLuminance(fgHex);
+  const l2 = hexToRelativeLuminance(bgHex);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return Math.round(((lighter + 0.05) / (darker + 0.05)) * 10) / 10;
+}
+
 export interface MockupSemanticMatch {
   scene: MockupSceneDef;
-  score: number; // 0-100
+  score: number; // 0-100 internal sort rank (heuristic preview guide)
+  fitTier: FitTierMeta;
+  contrastRatio: number; // Estimated WCAG contrast ratio against mockup surface polarity
+  isHeuristic: true;
   reason: string;
   recommendedInkMode: MockupInkMode;
 }
@@ -71,7 +160,7 @@ export function hexToHsl(hex: string): { h: number; s: number; l: number } {
 }
 
 /**
- * Full 20-item Universal HD Mockup Catalog (14 product/apparel/editorial + 6 UK OOH & Transit)
+ * Full 21-item Universal HD Mockup Catalog (15 product/apparel/editorial/event + 6 UK OOH & Transit)
  * available to ALL brands & guest uploads.
  */
 export function getUniversalHdMockupCatalog(): MockupSceneDef[] {
@@ -197,7 +286,25 @@ export function analyzeVisualSemantics(params: {
     let reason = 'Clean vector surface compatibility with live drag-and-zoom placement.';
     let inkMode: MockupInkMode = 'auto';
 
-    if (scene.hubCategory === 'uk-ooh-transit') {
+    if (scene.hubCategory === 'event-signage') {
+      if (archetype === 'heritage-craft') {
+        score = 92;
+        reason = 'Matte ivory A1/A2 Foamex board frames multi-plate crests, borders, and celebratory typography cleanly.';
+        inkMode = 'auto';
+      } else if (archetype === 'editorial-monochrome') {
+        score = 91;
+        reason = 'Minimalist monograms and event titles read sharply on upright easel signage with floral contrast.';
+        inkMode = 'auto';
+      } else if (archetype === 'techwear-neon') {
+        score = 83;
+        reason = 'Auto-switches to high-contrast dark ink for daytime reception and gala welcome boards.';
+        inkMode = 'ukipo';
+      } else {
+        score = 89;
+        reason = 'Supports both pure vector emblems and direct PNG/JPG event welcome sign photo overlays.';
+        inkMode = 'auto';
+      }
+    } else if (scene.hubCategory === 'uk-ooh-transit') {
       if (archetype === 'editorial-monochrome') {
         score = 95;
         reason = 'Architectural contrast stays legible across UK backlit Tube lightboxes and 48/96-sheet gantries.';
@@ -270,9 +377,28 @@ export function analyzeVisualSemantics(params: {
       }
     }
 
+    const surfaceHex = scene.isDarkSurface ? '#111318' : '#F8F7F4';
+    const inkPreviewHex =
+      inkMode === 'cream'
+        ? '#F4EDE0'
+        : inkMode === 'gold'
+          ? '#D4AF37'
+          : inkMode === 'ukipo'
+            ? '#0B0B0B'
+            : safePlates.reduce((best, curr) => {
+                const currRatio = estimateContrastRatio(curr.hex, surfaceHex);
+                const bestRatio = estimateContrastRatio(best.hex, surfaceHex);
+                return currRatio > bestRatio ? curr : best;
+              }, safePlates[0]).hex;
+    const contrastRatio = estimateContrastRatio(inkPreviewHex, surfaceHex);
+    const fitTier = getFitTier(score, inkMode);
+
     return {
       scene,
       score,
+      fitTier,
+      contrastRatio,
+      isHeuristic: true,
       reason,
       recommendedInkMode: inkMode,
     };

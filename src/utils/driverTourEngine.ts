@@ -899,6 +899,239 @@ export async function startIpProtectionSequenceTour(
   });
 }
 
+/**
+ * Pure step builder for the 5-Step Lay-Person Vector Trace & Element Cleanup Driver.js Walkthrough.
+ * Explains WHERE every control lives and WHY Resolution (1440px Ultra), Color-to-Alpha,
+ * and Plate count (2–3) transform blurry AI images into editable Inkscape-grade vectors.
+ */
+export function buildVectorTraceCleanupSteps(
+  hasLoadedImage = true
+): ExpandableTourStepSpec[] {
+  return [
+    {
+      id: 'trace-step-upload',
+      element: '[data-tour="hub-upload-logo"]',
+      title: '1. Go to Hub → Click "Upload ChatGPT / AI Logo"',
+      description:
+        'Start right here on the Hub tab (or click "+ Brand" inside Layers). Drop your original PNG or JPG file—Strata immediately converts tiny square pixels into smooth, zoom-proof vector shapes.',
+      expandLabel: 'Why re-uploading your original photo makes it sharp',
+      useCases: [
+        'Regular images (PNG/JPG) are made of tiny coloured squares that look blocky when blown up onto hoodies or signs.',
+        'Vector tracing redraws every letter and curve with math—just like Nostalgia D’Italia—so it prints cleanly at any size from a business card to a billboard.',
+      ],
+      sequenceTip:
+        'Best order: Upload original image → Pick 1440px Ultra + Color-to-Alpha + 2–3 Plates → Clean & Edit Elements → Export PDF.',
+      side: 'left',
+      align: 'start',
+    },
+    {
+      id: 'trace-step-res',
+      element: hasLoadedImage ? '[data-tour="hub-res-group"]' : undefined,
+      title: '2. Keep Resolution at "2048px TTF" (or "1440px Ultra")',
+      description:
+        'Right under your uploaded preview, the "Separation Quality" bar appears. Keep "2048px TTF" selected (or "1440px Ultra"). Think of this like putting a high-power magnifying glass over your image before tracing so thin letters like "IN WORLDS OF", "He Found", "THE", and "COLOUR" trace like sharp .ttf font outlines instead of jagged polygons.',
+      expandLabel: 'Plain-English rationale: Why 2048px TTF makes letters look font-sharp',
+      useCases: [
+        'At low resolution, a thin letter stroke is narrower than 1 pixel—so the tracer leaves gaps or turns curved "O"s into flat polygons.',
+        '2048px TTF supersamples your artwork first, detects crisp serif corners, keeps straight stems ruler-straight, and fits smooth curves around bowls like a true font.',
+        'Only drop to 640px for big, chunky block icons when you want instant speed.',
+      ],
+      sequenceTip:
+        'Rule of thumb: Small taglines or serif fonts = always keep 2048px TTF or 1440px Ultra.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'trace-step-alpha',
+      element: hasLoadedImage ? '[data-tour="hub-color-to-alpha"]' : undefined,
+      title: '3. Keep "Color-to-Alpha matte" Checked ON',
+      description:
+        'Leave "Color-to-Alpha matte" ticked. Standard tracing sees the faded grey/pink pixels along the edges of black or red letters as a whole extra colour—creating messy grey borders. Color-to-Alpha peels the white paper out of soft edges (like Inkscape) so curves stay smooth and clean.',
+      expandLabel: 'Why this prevents muddy grey halos & jagged edges',
+      useCases: [
+        'Stops anti-aliased letter borders from spawning fake "Warm Stone" or grey confetti plates on Sheet 7.',
+        'Stops a single dark shadow or smudge in one corner from confusing the background detector.',
+        'Keeps Sheet 8 Wireframe outlines smooth and single-line for cutting machines and foil stamps.',
+      ],
+      sequenceTip:
+        'If light background haze still shows up, drag the "Paper strip" slider beside it slightly lower (around 220–236).',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'trace-step-plates',
+      element: hasLoadedImage ? '[data-tour="hub-plates-group"]' : undefined,
+      title: '4. Pick 2 or 3 Plates (Not More Than Your Real Colours)',
+      description:
+        'Count the real ink colours in your logo—for example Black + Deep Crimson = 2 Plates (or 3 if you have a gold/accent detail). Asking for too many plates forces the tracer to invent fake brownish-grey noise out of edge shadows. Keep "Smart Elements" selected too!',
+      expandLabel: 'Why fewer plates + Smart Elements gives cleaner separation',
+      useCases: [
+        '2 Plates: Ideal for crisp 2-ink designs (e.g. Black typography + Red flourish).',
+        '3 Plates: Ideal when your artwork also has a distinct third colour (forest green, gold, or blue).',
+        'Smart Elements keeps separate words, icons, and corner marks in their own individual layers instead of gluing everything into one locked sheet.',
+      ],
+      sequenceTip:
+        'Never pick 4+ plates for a 2-colour logo—extra slots only capture compression dust.',
+      side: 'top',
+      align: 'start',
+    },
+    {
+      id: 'trace-step-cleanup',
+      element: hasLoadedImage ? '[data-tour="hub-edit-elements"]' : undefined,
+      title: '5. Clean Stray Marks & Export Your 9-Sheet UKIPO PDF',
+      description:
+        'Click "Clean & Edit Elements" to open the Layers editor. If any unwanted blob or corner smudge traced, click it and press "Remove" (or "Break Apart" to split shapes even further—Ctrl+Z undoes anything). Then click "Download 9-Sheet PDF" or "Generate Live UKIPO PDF".',
+      expandLabel: 'How element removal gives you Inkscape-style control',
+      useCases: [
+        'Remove a stray background smudge or unwanted watermark fragment in one click without re-uploading.',
+        'Hide or recolour individual parts (e.g. turn a red swoosh gold) while Sheet 7 still groups your real spot-colour films automatically.',
+        'Export a pure-vector 9-sheet PDF with zero blurry embedded images.',
+      ],
+      sequenceTip:
+        'Upload → 1440px Ultra → Color-to-Alpha ON → 2–3 Plates → Clean & Edit Elements → 9-Sheet PDF.',
+      side: 'bottom',
+      align: 'center',
+    },
+  ];
+}
+
+/**
+ * Launches the 5-step Driver.js walkthrough showing where to upload, calibrate
+ * (1440px Ultra, Color-to-Alpha, 2–3 Plates), clean elements, and export PDF.
+ */
+export async function startVectorTraceCleanupTour(callbacks: {
+  onSelectTab: (tab: WorkspaceTab) => void;
+  onCompleteMilestone?: (id: string) => void;
+}): Promise<void> {
+  callbacks.onSelectTab('hub');
+  await waitForElement('[data-tour="hub-upload-logo"]', 800);
+  const hasLoadedImage = Boolean(document.querySelector('[data-tour="hub-res-group"]'));
+  const specs = buildVectorTraceCleanupSteps(hasLoadedImage);
+  runExpandableDriverTour(specs, {
+    doneBtnText: 'Got It!',
+  });
+  callbacks.onCompleteMilestone?.('switch-brand');
+}
+
+/**
+ * Pure step builder for the complete 6-Step Welcome Sign High-Res & Print Ordering SOP.
+ * Covers upload, 9-pass proof PDF, Trace Lab (Hybrid 3x vs Inkscape alpha/beta vs VTracer),
+ * Finish Calibration (UV Gloss S-Curve White-Backed Acrylic vs Cotton Canvas vs Foamex),
+ * Safe A1 25mm margin check, and exact UK online print-preview ordering rules.
+ */
+export function buildWelcomeSignPrintSopSteps(): ExpandableTourStepSpec[] {
+  return [
+    {
+      id: 'sign-sop-upload',
+      element: '[data-testid="upload-event-sign-btn"]',
+      title: '1. Upload Sign Artwork (or Pick Preloaded Case Study)',
+      description:
+        'Start on Mockups → Welcome Easel. Upload any JPG/PNG sign or choose one of the loaded presets below. Never send a small ~1005 px WhatsApp/ChatGPT photo straight to an A1 board (~43 DPI looks soft)—Strata prepares 3× lossless and vector masters automatically.',
+      expandLabel: 'Why raw WhatsApp/ChatGPT photos fail A1 checks',
+      useCases: [
+        'WhatsApp compresses images and strips EXIF/C2PA tags; enlarging 1005 px to A1 (594×841 mm) stretches each pixel over half a millimetre.',
+        'Use Upload Sign PNG/JPG for any custom sign—every Trace Lab and PDF tool below automatically adapts to your upload.',
+      ],
+      sequenceTip:
+        'SOP Step 1: Load sign → Step 2: Generate 9-Pass Proof PDF → Step 3–4: Calibrate & Export → Step 5–6: Safe A1 & Order Online.',
+      side: 'right',
+      align: 'start',
+    },
+    {
+      id: 'sign-sop-pdf',
+      element: '[data-testid="welcome-export-all-variants-pdf-btn"]',
+      title: '2. Generate All-Variants Print & Mobile Proof PDF (9 Passes)',
+      description:
+        'Click here once to auto-render all 9 useful variations—Hybrid 3× Master, three Inkscape α/β Potrace passes (26, 34, 18 colors), two VTracer Spline passes (32, 24 colors), Walnut Easel, Acrylic UV Gloss, and Cotton Canvas—into one ~8.4 MB mobile & print comparison PDF.',
+      expandLabel: 'What this SOP automatically skips & includes',
+      useCases: [
+        'Automatically omits monochrome stamps, low-detail 12-color flat cutouts, and IG reference clutter.',
+        'Includes 3× macro face, Akwaaba calligraphy, and knot zoom strips per page so you can compare on WhatsApp or desktop without clicking presets one by one.',
+      ],
+      sequenceTip:
+        'Review the 10-page PDF on desktop or phone first to pick your favourite finish before exporting the full 3015×4695 press master.',
+      side: 'right',
+      align: 'start',
+    },
+    {
+      id: 'sign-sop-tracelab',
+      element: '[data-testid="open-trace-lab-btn"]',
+      title: '3. Choose Engine in Before/After Trace Lab (Hybrid vs Vector)',
+      description:
+        'Open Before / After Trace Lab to inspect split-screen 3× zoom comparisons. Pick Hybrid A1 (3× Lossless 3015×4695 PNG + 63 Vector Paths) to preserve natural photographic skin & kente threads, or Inkscape α/β / VTracer Ultra for pure scalable Bezier paths.',
+      expandLabel: 'Decision rule: Hybrid 3× vs Inkscape α/β vs VTracer',
+      useCases: [
+        'Couples portraits & skin texture: Choose Hybrid A1 (14.16 MP · 129 DPI @ A1 / 182 DPI @ A2) for authentic faces + razor-sharp oval lettering.',
+        'Pure vector vinyl cutters or >2 m banners: Choose Inkscape α/β Smooth (zero white seams, tunable Alpha/Beta curves) or VTracer Ultra.',
+      ],
+      sequenceTip:
+        'Always zoom to Faces 3× and Akwaaba 3× on the split stage before committing to a press export.',
+      side: 'right',
+      align: 'start',
+    },
+    {
+      id: 'sign-sop-finish',
+      element: '[data-testid="preset-sign-hybrid"]',
+      title: '4. Apply Substrate Calibration & Export 3015×4695 Master',
+      description:
+        'Inside Trace Lab’s Finish Calibration bar, pick UV Gloss S-Curve (Acrylic) for 3–5 mm Clear/White-Backed Perspex or Gloss UV Foamex (+6% depth & crisp white backing), Cotton Canvas & Mobile for uncoated matte ink lift, or Standard Master for Matte Ivory Foamex—then click PNG (UV Gloss S-Curve).',
+      expandLabel: 'Why substrate calibration prevents washed-out prints',
+      useCases: [
+        'Clear Acrylic + White Ink / Gloss UV reflects room light and flattens midtones unless compensated with an S-curve contrast punch.',
+        'Uncoated Cotton Canvas absorbs dark black ink—Cotton Canvas Lift raises deep shadows (+9 lift) so hair and black attire never crush.',
+      ],
+      sequenceTip:
+        'Export the calibrated 3015×4695 PNG (12 MB) or Hybrid SVG directly from Trace Lab for your print upload.',
+      side: 'right',
+      align: 'start',
+    },
+    {
+      id: 'sign-sop-safezone',
+      element: '[data-testid="toggle-sign-safe-zones-btn"]',
+      title: '5. Verify Safe A1 (25 mm) Margin & Easel Clearance',
+      description:
+        'Apply the artwork with Safe A1 and switch on Show Trim & Safe Margin Box. Ensure the gold oval, "Akwaaba" flourishes, and "Samuel & Joanita" sit cleanly inside the green dashed box (~25 mm inside the red A1 cut line).',
+      expandLabel: 'Pre-press margin & clamping tolerances',
+      useCases: [
+        'Physical guillotines drift ±2–3 mm and wooden easel ledges or brass stand-off bolts cover ~15–25 mm along the top/bottom edges.',
+        'Exporting with Fit / No-Crop preserves this exact 25 mm cushion at A1 (594×841 mm) and A2 (420×594 mm).',
+      ],
+      sequenceTip:
+        'If outer swirls touch the green dashed box, switch sign placement to "Safe A1" before exporting.',
+      side: 'right',
+      align: 'start',
+    },
+    {
+      id: 'sign-sop-order',
+      title: '6. Online Print Preview & Mandatory Ordering Checklist',
+      description:
+        'Upload your 3015×4695 calibrated PNG to a UK printer with live preview: WhiteWall (95% — best interactive preview + Acrylic Glass w/ solid backing), Printed.com (90% — exact 5 mm Clear Perspex + White Ink backing), or Vistaprint / Solopress / Instantprint (93–96% — instant Foamex board proofing).',
+      expandLabel: 'Mandatory pre-checkout checklist (Never skip)',
+      useCases: [
+        'NEVER select unbacked clear acrylic when your design has a solid ivory backdrop—always specify Full White Ink Backing or Gallery Backing.',
+        'Select exact A1 (594×841 mm) or A2 (420×594 mm) with Fit / No-Crop enabled so printer auto-crop does not shave the Akwaaba oval.',
+        'If hanging with brass stand-offs instead of an easel, inspect drill-hole previews so corner bolts sit outside the border.',
+      ],
+      sequenceTip:
+        'Full SOP: Upload → All-Variants PDF → Trace Lab (Hybrid + UV Gloss S-Curve) → Safe A1 Box → Export PNG → Order White-Backed Acrylic / Foamex.',
+      align: 'center',
+    },
+  ];
+}
+
+export async function startWelcomeSignPrintSopTour(callbacks: {
+  onOpenWelcomeEasel: () => void;
+  onCompleteMilestone?: (id: string) => void;
+}): Promise<void> {
+  callbacks.onOpenWelcomeEasel();
+  await waitForElement('[data-testid="upload-event-sign-btn"]', 900);
+  const specs = buildWelcomeSignPrintSopSteps();
+  runExpandableDriverTour(specs, {
+    doneBtnText: 'Finish Print SOP',
+  });
+  callbacks.onCompleteMilestone?.('export-mockup');
+}
+
 export interface SocietalTourStepSpec extends ExpandableTourStepSpec {
   tab: WorkspaceTab;
 }

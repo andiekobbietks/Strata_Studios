@@ -3,6 +3,7 @@ import {
   FileArchive,
   Plus,
   Presentation,
+  Save,
 } from 'lucide-react';
 import type { BrandId, BrandProfile } from '../data/brandProfiles';
 import { StudioTooltip } from './StudioTooltip';
@@ -12,6 +13,12 @@ interface BrandSwitcherBarProps {
   activeBrandId: BrandId;
   checklistDoneCount: number;
   checklistTotalCount: number;
+  backupCount?: number;
+  undoCount?: number;
+  storageLabel?: string;
+  storageEngine?: 'indexeddb' | 'localstorage';
+  storageRatio?: number | null;
+  onQuickSaveBackup?: () => void;
   onSelectBrand: (brandId: BrandId) => void;
   onOpenNewBrandWizard: () => void;
   onOpenClientPitch: () => void;
@@ -24,6 +31,12 @@ export function BrandSwitcherBar({
   activeBrandId,
   checklistDoneCount,
   checklistTotalCount,
+  backupCount = 0,
+  undoCount = 0,
+  storageLabel,
+  storageEngine = 'indexeddb',
+  storageRatio = null,
+  onQuickSaveBackup,
   onSelectBrand,
   onOpenNewBrandWizard,
   onOpenClientPitch,
@@ -166,6 +179,58 @@ export function BrandSwitcherBar({
           </button>
         </StudioTooltip>
       </div>
+
+      {/* Local-First Quick Backup, Undo History & IndexedDB Storage Meter */}
+      {onQuickSaveBackup && (
+        <div
+          data-testid="local-backup-strip"
+          className="pt-1.5 border-t border-[#E4E6E8] space-y-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              data-testid="local-backup-readout"
+              className="text-[10.5px] font-mono tabular-nums text-[#5A6570] truncate"
+            >
+              {backupCount} {backupCount === 1 ? 'backup' : 'backups'} · {undoCount} undo
+            </span>
+            <button
+              type="button"
+              data-testid="quick-save-backup-btn"
+              onClick={onQuickSaveBackup}
+              className="inline-flex items-center gap-1 px-2 py-1 text-[10.5px] font-semibold text-[#1C381D] bg-[#F2F6F2] hover:bg-[#E4EDE4] border border-[#C7D7C7] rounded transition-colors whitespace-nowrap shrink-0"
+            >
+              <Save className="w-3 h-3" aria-hidden="true" />
+              <span>Save Backup</span>
+            </button>
+          </div>
+          {storageLabel && (
+            <button
+              type="button"
+              data-testid="sidebar-storage-meter"
+              onClick={onOpenRestorePoints}
+              className="w-full text-left group"
+              title="Open storage meter and backup manager"
+            >
+              <div className="flex items-center justify-between text-[10px] font-mono text-[#68737D] group-hover:text-[#11181C] transition-colors">
+                <span>{storageEngine === 'indexeddb' ? 'IndexedDB' : 'Local Storage'}</span>
+                <span className="tabular-nums">{storageLabel}</span>
+              </div>
+              <div className="mt-1 h-1 w-full rounded-full bg-[#E4E6E8] overflow-hidden">
+                <div
+                  className={`h-full transition-[width] duration-300 ${
+                    storageRatio !== null && storageRatio > 0.8
+                      ? 'bg-[#752C2D]'
+                      : 'bg-[#1C381D]'
+                  }`}
+                  style={{
+                    width: `${Math.max(4, Math.min(100, Math.round((storageRatio ?? 0.04) * 100)))}%`,
+                  }}
+                />
+              </div>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

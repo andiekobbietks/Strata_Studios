@@ -22,7 +22,8 @@ export type MockupSceneId =
   | 'uk-roadside-48sheet'
   | 'uk-bus-shelter-6sheet'
   | 'uk-london-bus-tside'
-  | 'uk-landmark-96sheet';
+  | 'uk-landmark-96sheet'
+  | 'event-welcome-easel';
 
 export type TshirtShadeId = 'ecru' | 'forest' | 'burgundy' | 'charcoal';
 
@@ -33,7 +34,8 @@ export type MockupHubCategory =
   | 'bags-gear'
   | 'hardware-desk'
   | 'apparel-retail'
-  | 'editorial-web';
+  | 'editorial-web'
+  | 'event-signage';
 
 export type MockupPrintZoneId = 'front' | 'back' | 'left-sleeve' | 'detail';
 
@@ -85,6 +87,7 @@ export interface MockupSceneDef {
   isBrandShowcase?: boolean;
   isApparel?: boolean;
   isDarkSurface?: boolean;
+  isBoardSignage?: boolean;
   hubCategory?: MockupHubCategory;
   collectionTag?: string;
   silhouettePolygon?: Array<[number, number]>;
@@ -536,5 +539,32 @@ export const MOCKUP_SCENES: MockupSceneDef[] = [
     shadowStyle: 'none',
     hubCategory: 'apparel-retail',
     collectionTag: 'Packaging & Retail',
+  },
+  {
+    id: 'event-welcome-easel',
+    label: 'Event & Wedding Welcome Easel (A1 Board)',
+    shortLabel: 'Welcome Easel',
+    subtitle: 'Walnut easel · matte ivory A1/A2 Foamex board · floral aisle',
+    imageSrc: '/src/assets/images/mockup_event_welcome_easel_1798569082676.jpg',
+    defaultPreset: 'billboard-full',
+    placement: {
+      centerX: 49.96,
+      centerY: 40.51,
+      widthPct: 20.5,
+      label: 'A1 Foamex welcome board center',
+    },
+    blendMode: 'multiply',
+    crestOpacity: 0.96,
+    shadowStyle: 'none',
+    isBoardSignage: true,
+    hubCategory: 'event-signage',
+    collectionTag: 'Events, Galas & Weddings',
+    frameBounds: {
+      leftPct: 37.85,
+      topPct: 17.08,
+      widthPct: 24.3,
+      heightPct: 46.87,
+      safeInsetPct: 6.5,
+    },
   },
 ];

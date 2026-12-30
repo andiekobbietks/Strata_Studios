@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Users,
   X,
@@ -57,6 +58,8 @@ interface StudioGuideModalProps {
   onLaunchUkOohTour?: (mode: UkOohAudienceMode) => void;
   onLaunchInteriorsWizard?: (mode: 'teen' | 'pro') => void;
   onLaunchIpSequenceTour?: (mode: 'teen' | 'pro') => void;
+  onLaunchVectorTraceTour?: () => void;
+  onLaunchSignPrintSopTour?: () => void;
 }
 
 export function StudioGuideModal({
@@ -70,6 +73,8 @@ export function StudioGuideModal({
   onLaunchUkOohTour,
   onLaunchInteriorsWizard,
   onLaunchIpSequenceTour,
+  onLaunchVectorTraceTour,
+  onLaunchSignPrintSopTour,
 }: StudioGuideModalProps) {
   const [societalLevel, setSocietalLevel] = useState<SocietalUserLevel>(loadSavedSocietalLevel);
   const [category, setCategory] = useState<TooltipLibraryCategory>('all');
@@ -203,13 +208,70 @@ export function StudioGuideModal({
             </div>
           </section>
 
-          {/* 2. Guided Driver.js Interactive Walkthroughs (4 Complete Tours) */}
+          {/* 2. Guided Driver.js Interactive Walkthroughs (5 Complete Tours) */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-semibold text-[#11181C] flex items-center gap-1.5">
               <Compass className="w-3.5 h-3.5 text-[#1C381D]" aria-hidden="true" />
               Step 2: Launch an Interactive Walkthrough (Expandable Use Cases + Skip Anytime)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Featured Tour: Logo Upload, 1440px Ultra, Color-to-Alpha & Plate Cleanup */}
+              {onLaunchVectorTraceTour && (
+                <div className="sm:col-span-2 border-2 border-[#18181B] rounded-lg p-3.5 bg-[#F7F6F2] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-semibold text-[#11181C] flex items-center gap-1.5">
+                      <Sliders className="w-4 h-4 text-[#1C381D]" aria-hidden="true" />
+                      Logo Upload, 2048px TTF &amp; Color-to-Alpha Guide (5 Steps · Plain English)
+                    </h4>
+                    <p className="text-[11px] text-[#3F4852] mt-1 leading-relaxed">
+                      Shows you the exact buttons on the Hub to re-upload your raster logo, keep <strong>2048px TTF</strong> (or <strong>1440px Ultra</strong>), keep <strong>Color-to-Alpha matte ON</strong>, pick <strong>2 or 3 Plates</strong>, and clean stray marks—plus simple everyday explanations for why each setting traces thin letters like crisp fonts.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="modal-launch-trace-tour"
+                    onClick={() => {
+                      onClose();
+                      window.setTimeout(() => {
+                        onLaunchVectorTraceTour();
+                      }, 120);
+                    }}
+                    className="shrink-0 min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#18181B] hover:bg-[#27272A] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                    Show Me Where to Trace
+                  </button>
+                </div>
+              )}
+
+              {onLaunchSignPrintSopTour && (
+                <div className="sm:col-span-2 border border-[#1C381D]/45 rounded-lg p-3.5 bg-[#EEF3EE] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-semibold text-[#11181C] flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4 text-[#1C381D]" aria-hidden="true" />
+                      Welcome Sign High-Res Print, UV Gloss &amp; Ordering SOP (6 Steps · Driver.js)
+                    </h4>
+                    <p className="text-[11px] text-[#3F4852] mt-1 leading-relaxed">
+                      Walks end-to-end through <strong>Upload</strong> → <strong>9-Pass Proof PDF</strong> → <strong>Hybrid 3× vs Inkscape α/β / VTracer</strong> → <strong>UV Gloss S-Curve Acrylic / Cotton Canvas / Foamex</strong> → <strong>Safe A1 25 mm Box</strong> → <strong>Online UK Ordering Checklist</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="modal-launch-sign-print-sop"
+                    onClick={() => {
+                      onClose();
+                      window.setTimeout(() => {
+                        onLaunchSignPrintSopTour();
+                      }, 120);
+                    }}
+                    className="shrink-0 min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#1C381D] hover:bg-[#152B16] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                    Start Sign Print SOP
+                  </button>
+                </div>
+              )}
+
               {/* Tour 1: Complete Societal Platform Tour */}
               <div className="border border-[#D8DCE0] rounded-lg p-3.5 bg-white flex flex-col justify-between gap-3">
                 <div>

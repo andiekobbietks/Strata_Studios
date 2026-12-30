@@ -3,11 +3,14 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  Eye,
+  EyeOff,
   ImagePlus,
   Layers,
   Loader2,
   Sliders,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -19,8 +22,26 @@ import {
   type RasterTraceResult,
   type TraceOptions,
 } from '../utils/rasterVectorTracer';
-import { applyEditionPreset } from '../utils/svgLayerEngine';
-import { buildCompiledSvg, parseEditableSvgDocument } from '../utils/svgDomBridge';
+import {
+  traceImageUrlWithPotraceWasm,
+  traceImageUrlWithVTracerWasm,
+} from '../utils/potraceWasmTracer';
+import {
+  DEFAULT_POTRACE_UI_SETTINGS,
+  DEFAULT_VTRACER_UI_SETTINGS,
+  type PotraceUiSettings,
+  type TracerEngineId,
+  type VTracerUiSettings,
+} from '../utils/vtracerLayerAdapter';
+import {
+  applyEditionPreset,
+  toggleLayerVisibility,
+} from '../utils/svgLayerEngine';
+import {
+  buildCompiledSvg,
+  parseEditableSvgDocument,
+  removeSvgGroupsByIds,
+} from '../utils/svgDomBridge';
 
 interface BrandOnboardingWizardModalProps {
   open: boolean;
@@ -30,6 +51,7 @@ interface BrandOnboardingWizardModalProps {
     tm3Meta: UkipoTm3FilingMeta;
     tracedSvg: string;
     totalPathCount: number;
+    sourceRasterUrl?: string;
   }) => void;
 }
 
@@ -50,11 +72,22 @@ export function BrandOnboardingWizardModal({
   const [sourceFileName, setSourceFileName] = useState<string>('');
   const [rawUploadedSvg, setRawUploadedSvg] = useState<string | null>(null);
 
+  const [tracerEngine, setTracerEngine] = useState<TracerEngineId>('vtracer-wasm');
+  const [vtracerOpts, setVtracerOpts] = useState<VTracerUiSettings>(DEFAULT_VTRACER_UI_SETTINGS);
+  const [potraceOpts, setPotraceOpts] = useState<PotraceUiSettings>(DEFAULT_POTRACE_UI_SETTINGS);
+  const [traceMeta, setTraceMeta] = useState<{ engineLabel: string; elapsedMs: number } | null>(
+    null
+  );
+  const traceReqIdRef = useRef(0);
+
   const [traceOpts, setTraceOpts] = useState<TraceOptions>({
     plateCount: 3,
-    bgThreshold: 235,
-    denoiseMinPoints: 8,
-    smoothness: 1.1,
+    bgThreshold: 236,
+    denoiseMinPoints: 6,
+    smoothness: 0.65,
+    targetMaxDim: 1440,
+    colorToAlpha: true,
+    separationMode: 'elements',
   });
 
   const [isTracing, setIsTracing] = useState<boolean>(false);
@@ -62,34 +95,77 @@ export function BrandOnboardingWizardModal({
   const [traceResult, setTraceResult] = useState<RasterTraceResult | null>(null);
 
   const runTrace = useCallback(
-    async (imgUrl: string, opts: TraceOptions, name: string) => {
+    async (
+      imgUrl: string,
+      opts: TraceOptions,
+      name: string,
+      engine: TracerEngineId,
+      vtSettings: VTracerUiSettings,
+      ptSettings: PotraceUiSettings
+    ) => {
+      const reqId = ++traceReqIdRef.current;
       setIsTracing(true);
       setTraceError(null);
       try {
-        const res = await traceImageUrlToLayeredSvg(imgUrl, {
-          ...opts,
-          brandName: name || 'Client Brand',
-        });
+        const mergedOpts: TraceOptions = { ...opts, brandName: name || 'Client Brand' };
+        let res: RasterTraceResult;
+        let engineLabel = 'Local JS Tracer';
+        let elapsedMs = 0;
+
+        if (engine === 'vtracer-wasm') {
+          const vtRes = await traceImageUrlWithVTracerWasm(imgUrl, mergedOpts, vtSettings);
+          res = vtRes;
+          engineLabel = vtRes.engineLabel;
+          elapsedMs = vtRes.elapsedMs;
+        } else if (engine === 'potrace-wasm') {
+          const ptRes = await traceImageUrlWithPotraceWasm(imgUrl, mergedOpts, ptSettings);
+          res = ptRes;
+          engineLabel = ptRes.engineLabel;
+          elapsedMs = ptRes.elapsedMs;
+        } else {
+          const t0 = performance.now();
+          res = await traceImageUrlToLayeredSvg(imgUrl, mergedOpts);
+          elapsedMs = Math.round(performance.now() - t0);
+        }
+
+        if (reqId !== traceReqIdRef.current) return;
         setTraceResult(res);
+        setTraceMeta({ engineLabel, elapsedMs });
       } catch (err) {
+        if (reqId !== traceReqIdRef.current) return;
         setTraceError(
-          err instanceof Error ? err.message : 'Unable to trace image into cubic Bezier paths.'
+          err instanceof Error
+            ? err.message
+            : 'Unable to trace image into cubic Bezier paths.'
         );
       } finally {
-        setIsTracing(false);
+        if (reqId === traceReqIdRef.current) {
+          setIsTracing(false);
+        }
       }
     },
     []
   );
 
-  // Re-run trace live when user adjusts calibration sliders on Step 2
+  // Re-run trace live when user switches engines or adjusts calibration sliders on Step 2
   useEffect(() => {
     if (!open || step !== 2 || !sourceImageUrl || rawUploadedSvg) return;
     const timer = window.setTimeout(() => {
-      runTrace(sourceImageUrl, traceOpts, brandName);
+      void runTrace(sourceImageUrl, traceOpts, brandName, tracerEngine, vtracerOpts, potraceOpts);
     }, 160);
     return () => window.clearTimeout(timer);
-  }, [open, step, sourceImageUrl, rawUploadedSvg, traceOpts, brandName, runTrace]);
+  }, [
+    open,
+    step,
+    sourceImageUrl,
+    rawUploadedSvg,
+    traceOpts,
+    brandName,
+    tracerEngine,
+    vtracerOpts,
+    potraceOpts,
+    runTrace,
+  ]);
 
   const handleFileChange = async (file: File) => {
     setTraceError(null);
@@ -149,6 +225,58 @@ export function BrandOnboardingWizardModal({
       prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls].sort((a, b) => a - b)
     );
   };
+
+  const parsedTraceElements = useMemo(() => {
+    if (!traceResult) return null;
+    return parseEditableSvgDocument(traceResult.svg);
+  }, [traceResult]);
+
+  const handleToggleElementVisibility = useCallback(
+    (layerId: string) => {
+      if (!traceResult || !parsedTraceElements) return;
+      const nextLayers = toggleLayerVisibility(parsedTraceElements.layers, layerId);
+      const nextSvg = buildCompiledSvg(
+        parsedTraceElements.sanitizedSvg,
+        nextLayers,
+        parsedTraceElements.textItems,
+        {
+          presetId: 'custom',
+          canvasBg: '#FFFFFF',
+          checkerboard: true,
+          wireframe: false,
+          monochromeInk: null,
+          activePlate: 'all',
+        },
+        null,
+        true
+      );
+      setTraceResult((prev) => (prev ? { ...prev, svg: nextSvg } : prev));
+    },
+    [traceResult, parsedTraceElements]
+  );
+
+  const handleRemoveTraceElement = useCallback(
+    (layerId: string) => {
+      if (!traceResult || !parsedTraceElements || parsedTraceElements.layers.length <= 1) return;
+      const nextSvg = removeSvgGroupsByIds(parsedTraceElements.sanitizedSvg, [layerId]);
+      const reparsed = parseEditableSvgDocument(nextSvg);
+      const totalPathCount = Math.max(
+        1,
+        reparsed.layers.reduce((sum, l) => sum + l.pathCount, 0)
+      );
+      setTraceResult((prev) =>
+        prev
+          ? {
+              ...prev,
+              svg: reparsed.sanitizedSvg,
+              totalPathCount,
+              elementGroupCount: reparsed.layers.length,
+            }
+          : prev
+      );
+    },
+    [traceResult, parsedTraceElements]
+  );
 
   // Build preview 9-sheet pack on Step 3
   const previewBrand = useMemo(() => {
@@ -320,7 +448,7 @@ export function BrandOnboardingWizardModal({
                     Drop a PNG, JPG, WebP, or SVG logo
                   </p>
                   <p className="text-xs text-[#68737D] mt-1 max-w-xs leading-relaxed">
-                    Runs our offline Nostalgia-pipeline sub-pixel cubic Bezier tracer to strip paper backgrounds &amp; faint watermarks and separate clean spot-colour plates.
+                    Convert rasters to real cubic Bezier vectors using <strong>VTracer 1.1.0 WASM</strong> (color &amp; stacked shapes) or <strong>Potrace WASM</strong> (Inkscape’s own B&amp;W &amp; spot-plate engine).
                   </p>
                   <input
                     ref={fileInputRef}
@@ -370,82 +498,576 @@ export function BrandOnboardingWizardModal({
                 <div className="bg-[#FAFBFB] border border-[#E4E6E8] rounded-md p-4 space-y-4">
                   <div className="flex items-center gap-2 text-xs font-semibold text-[#11181C]">
                     <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-                    Trace &amp; Watermark Cleanup
+                    Vector Tracing Engine
                   </div>
 
                   {!rawUploadedSvg ? (
                     <>
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-[#5A6570]">Spot-colour plates</span>
-                          <span className="font-mono font-semibold">{traceOpts.plateCount} plates</span>
+                      {/* Real WASM Engine Selector */}
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-3 gap-1 rounded-md bg-[#ECEFF1] p-0.5 border border-[#D8DCE0]">
+                          {(
+                            [
+                              { id: 'vtracer-wasm', label: 'VTracer' },
+                              { id: 'potrace-wasm', label: 'Potrace' },
+                              { id: 'local-js', label: 'Local JS' },
+                            ] as const
+                          ).map((item) => {
+                            const active = tracerEngine === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                data-testid={`wizard-engine-${item.id}`}
+                                onClick={() => setTracerEngine(item.id)}
+                                className={`px-2 py-1.5 text-[11px] font-semibold rounded transition-colors ${
+                                  active
+                                    ? 'bg-[#11181C] text-white'
+                                    : 'text-[#5A6570] hover:text-[#11181C]'
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            );
+                          })}
                         </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={4}
-                          value={traceOpts.plateCount}
-                          onChange={(e) =>
-                            setTraceOpts((o) => ({ ...o, plateCount: Number(e.target.value) }))
-                          }
-                          className="w-full accent-[#1C381D]"
-                        />
+                        <p className="text-[10.5px] leading-snug text-[#5A6570]">
+                          {tracerEngine === 'vtracer-wasm'
+                            ? 'Rust VTracer 1.1.0 WASM — best for color logos, gradients, and crisp multi-layer curves.'
+                            : tracerEngine === 'potrace-wasm'
+                              ? 'Inkscape’s Potrace engine in browser WASM — best for crisp B&W marks, stamps, and spot-plate logos.'
+                              : 'Offline JavaScript fallback with smart spatial element clustering.'}
+                        </p>
                       </div>
 
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-[#5A6570]">Background / watermark strip</span>
-                          <span className="font-mono font-semibold">{traceOpts.bgThreshold}</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={180}
-                          max={250}
-                          value={traceOpts.bgThreshold}
-                          onChange={(e) =>
-                            setTraceOpts((o) => ({ ...o, bgThreshold: Number(e.target.value) }))
-                          }
-                          className="w-full accent-[#1C381D]"
-                        />
-                      </div>
+                      {tracerEngine === 'vtracer-wasm' && (
+                        <>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <span className="block text-[10.5px] text-[#5A6570] mb-1">
+                                Clustering
+                              </span>
+                              <select
+                                data-testid="wizard-vt-clustering"
+                                value={vtracerOpts.clustering}
+                                onChange={(e) =>
+                                  setVtracerOpts((o) => ({
+                                    ...o,
+                                    clustering: e.target.value as VTracerUiSettings['clustering'],
+                                  }))
+                                }
+                                className="w-full h-8 px-2 text-[11px] bg-white border border-[#D8DCE0] rounded"
+                              >
+                                <option value="color-cluster">Color</option>
+                                <option value="bw">Black &amp; White</option>
+                                <option value="watershed">Watershed</option>
+                              </select>
+                            </div>
+                            <div>
+                              <span className="block text-[10.5px] text-[#5A6570] mb-1">
+                                Curve mode
+                              </span>
+                              <select
+                                data-testid="wizard-vt-mode"
+                                value={vtracerOpts.mode}
+                                onChange={(e) =>
+                                  setVtracerOpts((o) => ({
+                                    ...o,
+                                    mode: e.target.value as VTracerUiSettings['mode'],
+                                  }))
+                                }
+                                className="w-full h-8 px-2 text-[11px] bg-white border border-[#D8DCE0] rounded"
+                              >
+                                <option value="spline">Spline (Bezier)</option>
+                                <option value="polygon">Polygon</option>
+                                <option value="lineart">Lineart</option>
+                                <option value="pixel">Pixel</option>
+                              </select>
+                            </div>
+                          </div>
 
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-[#5A6570]">Speckle denoise threshold</span>
-                          <span className="font-mono font-semibold">{traceOpts.denoiseMinPoints} pts</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={4}
-                          max={28}
-                          value={traceOpts.denoiseMinPoints}
-                          onChange={(e) =>
-                            setTraceOpts((o) => ({
-                              ...o,
-                              denoiseMinPoints: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full accent-[#1C381D]"
-                        />
-                      </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-[#5A6570]">Hierarchy</span>
+                            <div className="inline-flex rounded border border-[#D8DCE0] bg-white overflow-hidden">
+                              {(
+                                [
+                                  { id: 'stacked', label: 'Stacked' },
+                                  { id: 'cutout', label: 'Cutout' },
+                                ] as const
+                              ).map((h) => (
+                                <button
+                                  key={h.id}
+                                  type="button"
+                                  data-testid={`wizard-vt-hier-${h.id}`}
+                                  onClick={() =>
+                                    setVtracerOpts((o) => ({ ...o, hierarchical: h.id }))
+                                  }
+                                  className={`px-2 py-1 text-[10px] font-medium ${
+                                    vtracerOpts.hierarchical === h.id
+                                      ? 'bg-[#1C381D] text-white'
+                                      : 'text-[#5A6570] hover:text-[#11181C]'
+                                  }`}
+                                >
+                                  {h.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
 
-                      <div>
-                        <div className="flex justify-between text-[11px] mb-1">
-                          <span className="text-[#5A6570]">Bezier curve smoothness</span>
-                          <span className="font-mono font-semibold">{traceOpts.smoothness.toFixed(1)} px</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.6}
-                          max={2.4}
-                          step={0.1}
-                          value={traceOpts.smoothness}
-                          onChange={(e) =>
-                            setTraceOpts((o) => ({ ...o, smoothness: Number(e.target.value) }))
-                          }
-                          className="w-full accent-[#1C381D]"
-                        />
-                      </div>
+                          {vtracerOpts.clustering === 'bw' ? (
+                            <div className="space-y-2">
+                              <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer">
+                                <span className="text-[#5A6570]">Adaptive threshold</span>
+                                <input
+                                  type="checkbox"
+                                  checked={vtracerOpts.adaptiveThreshold}
+                                  onChange={(e) =>
+                                    setVtracerOpts((o) => ({
+                                      ...o,
+                                      adaptiveThreshold: e.target.checked,
+                                    }))
+                                  }
+                                  className="accent-[#1C381D]"
+                                />
+                              </label>
+                              {!vtracerOpts.adaptiveThreshold && (
+                                <div>
+                                  <div className="flex justify-between text-[11px] mb-1">
+                                    <span className="text-[#5A6570]">Ink threshold</span>
+                                    <span className="font-mono font-semibold">
+                                      {vtracerOpts.binaryThreshold}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={32}
+                                    max={224}
+                                    value={vtracerOpts.binaryThreshold}
+                                    onChange={(e) =>
+                                      setVtracerOpts((o) => ({
+                                        ...o,
+                                        binaryThreshold: Number(e.target.value),
+                                      }))
+                                    }
+                                    className="w-full accent-[#1C381D]"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div>
+                              <div className="flex justify-between text-[11px] mb-1">
+                                <span className="text-[#5A6570]">Max colors</span>
+                                <span className="font-mono font-semibold">
+                                  {vtracerOpts.maxColors} colors
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                data-testid="wizard-vt-max-colors"
+                                min={2}
+                                max={24}
+                                value={vtracerOpts.maxColors}
+                                onChange={(e) =>
+                                  setVtracerOpts((o) => ({
+                                    ...o,
+                                    maxColors: Number(e.target.value),
+                                  }))
+                                }
+                                className="w-full accent-[#1C381D]"
+                              />
+                            </div>
+                          )}
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Speckle filter</span>
+                              <span className="font-mono font-semibold">
+                                {vtracerOpts.filterSpeckle} px
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={32}
+                              value={vtracerOpts.filterSpeckle}
+                              onChange={(e) =>
+                                setVtracerOpts((o) => ({
+                                  ...o,
+                                  filterSpeckle: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Corner threshold</span>
+                              <span className="font-mono font-semibold">
+                                {vtracerOpts.cornerThreshold}°
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={20}
+                              max={140}
+                              value={vtracerOpts.cornerThreshold}
+                              onChange={(e) =>
+                                setVtracerOpts((o) => ({
+                                  ...o,
+                                  cornerThreshold: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer">
+                            <span className="text-[#5A6570]">Strip solid backdrop</span>
+                            <input
+                              type="checkbox"
+                              checked={vtracerOpts.stripBackground}
+                              onChange={(e) =>
+                                setVtracerOpts((o) => ({
+                                  ...o,
+                                  stripBackground: e.target.checked,
+                                }))
+                              }
+                              className="accent-[#1C381D]"
+                            />
+                          </label>
+                        </>
+                      )}
+
+                      {tracerEngine === 'potrace-wasm' && (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-[#5A6570]">Scan mode</span>
+                            <div className="inline-flex rounded border border-[#D8DCE0] bg-white overflow-hidden">
+                              {(
+                                [
+                                  { id: 'spot-plates', label: 'Spot Plates' },
+                                  { id: 'bw', label: 'Single B&W' },
+                                ] as const
+                              ).map((m) => (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  data-testid={`wizard-pt-mode-${m.id}`}
+                                  onClick={() =>
+                                    setPotraceOpts((o) => ({ ...o, scanMode: m.id }))
+                                  }
+                                  className={`px-2 py-1 text-[10px] font-medium ${
+                                    potraceOpts.scanMode === m.id
+                                      ? 'bg-[#1C381D] text-white'
+                                      : 'text-[#5A6570] hover:text-[#11181C]'
+                                  }`}
+                                >
+                                  {m.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {potraceOpts.scanMode === 'spot-plates' ? (
+                            <div>
+                              <div className="flex justify-between text-[11px] mb-1">
+                                <span className="text-[#5A6570]">Spot-colour plates</span>
+                                <span className="font-mono font-semibold">
+                                  {traceOpts.plateCount} plates
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={1}
+                                max={6}
+                                value={traceOpts.plateCount}
+                                onChange={(e) =>
+                                  setTraceOpts((o) => ({
+                                    ...o,
+                                    plateCount: Number(e.target.value),
+                                  }))
+                                }
+                                className="w-full accent-[#1C381D]"
+                              />
+                            </div>
+                          ) : (
+                            <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer">
+                              <span className="text-[#5A6570]">Invert light/dark</span>
+                              <input
+                                type="checkbox"
+                                checked={potraceOpts.invert}
+                                onChange={(e) =>
+                                  setPotraceOpts((o) => ({ ...o, invert: e.target.checked }))
+                                }
+                                className="accent-[#1C381D]"
+                              />
+                            </label>
+                          )}
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Background cutoff</span>
+                              <span className="font-mono font-semibold">
+                                {traceOpts.bgThreshold}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={160}
+                              max={250}
+                              value={traceOpts.bgThreshold}
+                              onChange={(e) =>
+                                setTraceOpts((o) => ({
+                                  ...o,
+                                  bgThreshold: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Speckles (turdsize)</span>
+                              <span className="font-mono font-semibold">
+                                {potraceOpts.turdsize} px
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={40}
+                              value={potraceOpts.turdsize}
+                              onChange={(e) =>
+                                setPotraceOpts((o) => ({
+                                  ...o,
+                                  turdsize: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Corner smoothing (alphamax)</span>
+                              <span className="font-mono font-semibold">
+                                {potraceOpts.alphamax.toFixed(2)}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={1.33}
+                              step={0.05}
+                              value={potraceOpts.alphamax}
+                              onChange={(e) =>
+                                setPotraceOpts((o) => ({
+                                  ...o,
+                                  alphamax: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Curve tolerance</span>
+                              <span className="font-mono font-semibold">
+                                {potraceOpts.opttolerance.toFixed(2)}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.05}
+                              max={1.5}
+                              step={0.05}
+                              value={potraceOpts.opttolerance}
+                              onChange={(e) =>
+                                setPotraceOpts((o) => ({
+                                  ...o,
+                                  opttolerance: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {tracerEngine === 'local-js' && (
+                        <>
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1.5">
+                              <span className="text-[#5A6570]">Bitmap sampling resolution</span>
+                              <span className="font-mono font-semibold text-[#11181C]">
+                                {traceOpts.targetMaxDim ?? 1440} px
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                              {[
+                                { value: 640, label: '640px' },
+                                { value: 1120, label: '1120px' },
+                                { value: 1440, label: '1440px' },
+                                { value: 2048, label: '2048px' },
+                              ].map((res) => {
+                                const active = (traceOpts.targetMaxDim ?? 1440) === res.value;
+                                return (
+                                  <button
+                                    key={res.value}
+                                    type="button"
+                                    data-testid={`wizard-res-${res.value}`}
+                                    onClick={() =>
+                                      setTraceOpts((o) => ({ ...o, targetMaxDim: res.value }))
+                                    }
+                                    className={`px-2 py-1 text-[10px] font-medium rounded border transition-colors ${
+                                      active
+                                        ? 'bg-[#11181C] border-[#11181C] text-white'
+                                        : 'bg-white border-[#D8DCE0] text-[#5A6570] hover:text-[#11181C]'
+                                    }`}
+                                  >
+                                    {res.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-[#5A6570]">Separation mode</span>
+                              <div className="inline-flex rounded border border-[#D8DCE0] bg-white overflow-hidden">
+                                {[
+                                  { id: 'elements' as const, label: 'Smart Elements' },
+                                  { id: 'plates' as const, label: 'Plates Only' },
+                                ].map((mode) => {
+                                  const active =
+                                    (traceOpts.separationMode ?? 'elements') === mode.id;
+                                  return (
+                                    <button
+                                      key={mode.id}
+                                      type="button"
+                                      data-testid={`wizard-sep-${mode.id}`}
+                                      onClick={() =>
+                                        setTraceOpts((o) => ({ ...o, separationMode: mode.id }))
+                                      }
+                                      className={`px-2 py-1 text-[10px] font-medium transition-colors ${
+                                        active
+                                          ? 'bg-[#1C381D] text-white'
+                                          : 'text-[#5A6570] hover:text-[#11181C]'
+                                      }`}
+                                    >
+                                      {mode.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <label className="flex items-center justify-between gap-2 text-[11px] cursor-pointer">
+                              <span className="text-[#5A6570]">Color-to-Alpha edge matte</span>
+                              <input
+                                type="checkbox"
+                                data-testid="wizard-color-to-alpha-toggle"
+                                checked={traceOpts.colorToAlpha !== false}
+                                onChange={(e) =>
+                                  setTraceOpts((o) => ({ ...o, colorToAlpha: e.target.checked }))
+                                }
+                                className="accent-[#1C381D]"
+                              />
+                            </label>
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Spot-colour plates</span>
+                              <span className="font-mono font-semibold">
+                                {traceOpts.plateCount} plates
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={1}
+                              max={4}
+                              value={traceOpts.plateCount}
+                              onChange={(e) =>
+                                setTraceOpts((o) => ({
+                                  ...o,
+                                  plateCount: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Background / watermark strip</span>
+                              <span className="font-mono font-semibold">
+                                {traceOpts.bgThreshold}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={180}
+                              max={250}
+                              value={traceOpts.bgThreshold}
+                              onChange={(e) =>
+                                setTraceOpts((o) => ({
+                                  ...o,
+                                  bgThreshold: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Speckle denoise threshold</span>
+                              <span className="font-mono font-semibold">
+                                {traceOpts.denoiseMinPoints} pts
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={3}
+                              max={28}
+                              value={traceOpts.denoiseMinPoints}
+                              onChange={(e) =>
+                                setTraceOpts((o) => ({
+                                  ...o,
+                                  denoiseMinPoints: Number(e.target.value),
+                                }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex justify-between text-[11px] mb-1">
+                              <span className="text-[#5A6570]">Bezier curve smoothness</span>
+                              <span className="font-mono font-semibold">
+                                {traceOpts.smoothness.toFixed(1)} px
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.5}
+                              max={2.4}
+                              step={0.1}
+                              value={traceOpts.smoothness}
+                              onChange={(e) =>
+                                setTraceOpts((o) => ({ ...o, smoothness: Number(e.target.value) }))
+                              }
+                              className="w-full accent-[#1C381D]"
+                            />
+                          </div>
+                        </>
+                      )}
                     </>
                   ) : (
                     <p className="text-xs text-[#5A6570] leading-relaxed">
@@ -453,29 +1075,74 @@ export function BrandOnboardingWizardModal({
                     </p>
                   )}
 
-                  {/* Extracted Spot Plates List */}
-                  {traceResult && (
+                  {/* Extracted Editable Elements & Plates List */}
+                  {traceResult && parsedTraceElements && (
                     <div className="pt-2 border-t border-[#E4E6E8] space-y-1.5">
-                      <span className="text-[11px] font-semibold text-[#11181C]">
-                        Detected Layers ({traceResult.plates.length})
-                      </span>
-                      {traceResult.plates.map((p) => (
-                        <div
-                          key={p.layerId}
-                          className="flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <span className="inline-flex items-center gap-1.5 truncate">
-                            <span
-                              className="w-3 h-3 rounded-xs border border-black/20 shrink-0"
-                              style={{ backgroundColor: p.hex }}
-                            />
-                            <span className="truncate text-[#11181C]">{p.label}</span>
-                          </span>
-                          <span className="font-mono text-[#68737D] shrink-0">
-                            {p.pathCount} paths
-                          </span>
-                        </div>
-                      ))}
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold text-[#11181C]">
+                          Extracted Elements ({parsedTraceElements.layers.length})
+                        </span>
+                        <span className="text-[10px] font-mono text-[#68737D]">
+                          {traceResult.plates.length} spot plates
+                        </span>
+                      </div>
+                      <div className="max-h-40 overflow-y-auto space-y-1 pr-0.5">
+                        {parsedTraceElements.layers.map((layer) => {
+                          const plateMatch = traceResult.plates.find(
+                            (p) => p.plateId === layer.plateTag
+                          );
+                          const swatchHex = layer.fillOverride || plateMatch?.hex || '#11181C';
+                          return (
+                            <div
+                              key={layer.id}
+                              data-testid={`wizard-element-${layer.id}`}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded bg-white border border-[#E4E6E8] text-[11px]"
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0 flex-1">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-xs border border-black/20 shrink-0"
+                                  style={{ backgroundColor: swatchHex }}
+                                />
+                                <span
+                                  className={`truncate ${
+                                    layer.visible
+                                      ? 'text-[#11181C]'
+                                      : 'text-[#8C96A0] line-through'
+                                  }`}
+                                  title={layer.label}
+                                >
+                                  {layer.label}
+                                </span>
+                              </span>
+                              <span className="font-mono text-[10px] text-[#68737D] shrink-0">
+                                {layer.pathCount}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleElementVisibility(layer.id)}
+                                aria-label={layer.visible ? `Hide ${layer.label}` : `Show ${layer.label}`}
+                                className="p-0.5 text-[#5A6570] hover:text-[#11181C] shrink-0"
+                              >
+                                {layer.visible ? (
+                                  <Eye className="w-3 h-3" />
+                                ) : (
+                                  <EyeOff className="w-3 h-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`wizard-remove-element-${layer.id}`}
+                                disabled={parsedTraceElements.layers.length <= 1}
+                                onClick={() => handleRemoveTraceElement(layer.id)}
+                                aria-label={`Remove ${layer.label}`}
+                                className="p-0.5 text-[#5A6570] hover:text-[#991B1B] disabled:opacity-35 shrink-0"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -483,11 +1150,11 @@ export function BrandOnboardingWizardModal({
                 {/* Live Side-by-Side Comparison */}
                 <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="border border-[#E4E6E8] rounded-md p-3 flex flex-col bg-white">
-                    <div className="flex items-center justify-between text-[11px] text-[#68737D] pb-2 mb-2 border-b border-[#EFEFEF]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#68737D] pb-2 mb-2 border-b border-[#EFEFEF]">
                       <span className="font-medium text-[#11181C] truncate">
                         Source ({sourceFileName || 'Raster'})
                       </span>
-                      <span className="font-mono">Original</span>
+                      <span className="font-mono shrink-0">Original</span>
                     </div>
                     <div className="flex-1 min-h-[240px] flex items-center justify-center bg-[#F6F7F8] rounded p-3">
                       {sourceImageUrl ? (
@@ -503,10 +1170,19 @@ export function BrandOnboardingWizardModal({
                   </div>
 
                   <div className="border border-[#E4E6E8] rounded-md p-3 flex flex-col bg-white">
-                    <div className="flex items-center justify-between text-[11px] text-[#68737D] pb-2 mb-2 border-b border-[#EFEFEF]">
-                      <span className="font-medium text-[#1C381D]">Layered Cubic Bezier SVG</span>
-                      <span className="font-mono tabular-nums">
-                        {traceResult ? `${traceResult.totalPathCount} paths` : 'Tracing...'}
+                    <div className="flex items-center justify-between text-[11px] text-[#68737D] pb-2 mb-2 border-b border-[#EFEFEF] gap-2">
+                      <span
+                        data-testid="wizard-trace-engine-badge"
+                        className="font-medium text-[#1C381D] truncate"
+                      >
+                        {rawUploadedSvg
+                          ? 'Native SVG Upload'
+                          : traceMeta?.engineLabel ?? 'Layered Cubic Bezier SVG'}
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {traceResult
+                          ? `${traceResult.totalPathCount} paths${traceMeta ? ` · ${traceMeta.elapsedMs}ms` : ''}`
+                          : 'Tracing...'}
                       </span>
                     </div>
                     <div className="flex-1 min-h-[240px] flex items-center justify-center artboard-checkerboard rounded p-3 relative">
@@ -628,6 +1304,7 @@ export function BrandOnboardingWizardModal({
                     tm3Meta: previewBrand.tm3Meta,
                     tracedSvg: traceResult.svg,
                     totalPathCount: traceResult.totalPathCount,
+                    sourceRasterUrl: !rawUploadedSvg && sourceImageUrl ? sourceImageUrl : undefined,
                   });
                   onClose();
                 }}

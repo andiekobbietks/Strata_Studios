@@ -303,7 +303,7 @@ export function PdfSheetsPanel({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div className="flex-1 overflow-y-auto p-3 pb-28 sm:pb-6 space-y-2.5">
         {customSourceUrl && (
           <div
             className="p-2.5 border rounded-md"

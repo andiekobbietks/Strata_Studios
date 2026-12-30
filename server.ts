@@ -5,12 +5,17 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { convertBuffer as vtracerConvertBuffer, convertPixels as vtracerConvertPixels } from '@visioncortex/vtracer';
 import {
   assembleLayeredSvgFromPaths,
   convertPdfBboxToSvg,
   drawOpsToSvgPathData,
   type ExtractedPdfPath,
 } from './src/utils/pdfVectorExtractor.ts';
+import {
+  buildVTracerOptions,
+  normalizeVTracerSvgToStrataLayers,
+} from './src/utils/vtracerLayerAdapter.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -283,6 +288,124 @@ async function startServer() {
       const msg = err instanceof Error ? err.message : 'Failed to extract vectors from uploaded PDF.';
       const status = msg.includes('No vector paths') ? 422 : 500;
       res.status(status).json({ code: 'PDF_EXTRACT_ERROR', error: msg });
+    }
+  });
+
+  // 0c. Real VisionCortex VTracer 1.1.0 WASM Raster-to-Vector Conversion
+  app.post('/api/trace/vtracer', async (req, res) => {
+    try {
+      const started = Date.now();
+      const {
+        imageBase64,
+        rgbaBase64,
+        width,
+        height,
+        options,
+        brandName,
+        stripBackground,
+        includeRawSvg,
+      } = req.body ?? {};
+      const vtOpts = buildVTracerOptions(options && typeof options === 'object' ? options : {});
+      const safeName =
+        typeof brandName === 'string' && brandName.trim()
+          ? brandName.trim().slice(0, 120)
+          : 'Client Brand';
+
+      let rawSvg: string;
+      let srcW: number | undefined;
+      let srcH: number | undefined;
+
+      if (
+        typeof rgbaBase64 === 'string' &&
+        rgbaBase64.trim() &&
+        typeof width === 'number' &&
+        typeof height === 'number'
+      ) {
+        const w = Math.floor(width);
+        const h = Math.floor(height);
+        if (w < 8 || h < 8 || w > 2400 || h > 2400) {
+          res.status(400).json({
+            code: 'INVALID_DIMENSIONS',
+            error: 'Image dimensions must be between 8 and 2400 pixels.',
+          });
+          return;
+        }
+        const rgbaBuf = Buffer.from(rgbaBase64.trim(), 'base64');
+        if (rgbaBuf.length !== w * h * 4) {
+          res.status(400).json({
+            code: 'INVALID_BUFFER',
+            error: 'Raw RGBA buffer length does not match width * height * 4.',
+          });
+          return;
+        }
+        rawSvg = vtracerConvertPixels(new Uint8Array(rgbaBuf), w, h, vtOpts);
+        srcW = w;
+        srcH = h;
+      } else if (typeof imageBase64 === 'string' && imageBase64.trim()) {
+        const rawBase64 = stripDataUrlPrefix(imageBase64.trim());
+        const imgBytes = Buffer.from(rawBase64, 'base64');
+        if (imgBytes.length < 32 || imgBytes.length > 16 * 1024 * 1024) {
+          res.status(400).json({
+            code: 'INVALID_IMAGE',
+            error: 'Image payload must be between 32 bytes and 16 MB.',
+          });
+          return;
+        }
+        rawSvg = vtracerConvertBuffer(new Uint8Array(imgBytes), vtOpts);
+      } else {
+        res.status(400).json({
+          code: 'INVALID_INPUT',
+          error: 'Either imageBase64 or rgbaBase64 with width/height is required.',
+        });
+        return;
+      }
+
+      // Ensure raw VTracer SVG includes a viewBox so it scales cleanly in <img>, canvas & print tools
+      let rawSvgWithViewBox = rawSvg;
+      const openTagMatch = rawSvg.match(/<svg\b[^>]*>/i);
+      if (openTagMatch && !/\bviewBox=/i.test(openTagMatch[0])) {
+        const wm = openTagMatch[0].match(/\bwidth=["']([\d.]+)/i);
+        const hm = openTagMatch[0].match(/\bheight=["']([\d.]+)/i);
+        const vbW = wm ? Number(wm[1]) : srcW;
+        const vbH = hm ? Number(hm[1]) : srcH;
+        if (vbW && vbH && vbW > 0 && vbH > 0) {
+          rawSvgWithViewBox = rawSvg.replace(
+            openTagMatch[0],
+            openTagMatch[0].replace(/>$/, ` viewBox="0 0 ${vbW} ${vbH}">`)
+          );
+        }
+      }
+
+      if (includeRawSvg === true) {
+        const rawPathCount = (rawSvgWithViewBox.match(/<path\b/gi) || []).length;
+        res.json({
+          rawSvg: rawSvgWithViewBox,
+          rawPathCount,
+          bytes: rawSvgWithViewBox.length,
+          engine: 'vtracer-wasm',
+          engineLabel: 'VTracer 1.1.0 WASM',
+          elapsedMs: Date.now() - started,
+        });
+        return;
+      }
+
+      const normalized = normalizeVTracerSvgToStrataLayers(rawSvgWithViewBox, {
+        brandName: safeName,
+        stripBackground: stripBackground !== false,
+        sourceWidth: srcW,
+        sourceHeight: srcH,
+      });
+
+      res.json({
+        ...normalized,
+        engine: 'vtracer-wasm',
+        engineLabel: 'VTracer 1.1.0 WASM',
+        elapsedMs: Date.now() - started,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'VTracer WASM failed to vectorize this image.';
+      res.status(500).json({ code: 'VTRACER_ERROR', error: msg });
     }
   });
 
@@ -683,9 +806,67 @@ async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
+
+    // Vite 8 still emits WebSocket connection attempts from /@vite/client even when
+    // hmr: false and ws: false are set in middlewareMode. Serve a minimal no-op HMR
+    // client with full style-injection exports so CSS/TSX run without WS errors.
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript').send(`
+const sheetsMap = new Map();
+const BaseElement = typeof HTMLElement !== 'undefined' ? HTMLElement : (typeof globalThis !== 'undefined' && globalThis.HTMLElement) ? globalThis.HTMLElement : class {};
+
+export function updateStyle(id, content) {
+  if (typeof document === 'undefined') return;
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  if (typeof document === 'undefined') return;
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function injectQuery(url, queryToInject) {
+  if (!url || (url[0] !== '.' && url[0] !== '/')) return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export class ErrorOverlay extends BaseElement {}
+`);
+    });
+
     app.use(vite.middlewares);
   }
 

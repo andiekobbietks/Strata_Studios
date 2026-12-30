@@ -16,13 +16,19 @@ import {
   type UkipoTm3FilingMeta,
 } from './data/ukipoKnowledgeHub';
 import {
+  DEFAULT_RASTER_COMPOSITE,
   alignLayersByBounds,
   applyEditionPreset,
   applySpotPlateIsolation,
+  batchSetLayerLock,
+  batchSetLayerVisibility,
+  buildStandaloneLayerFilename,
   isDropShadowVisible,
   moveLayerIndex,
+  removeLayersByIds,
   reorderLayer,
   resetLayersTransform,
+  resolveExportableSelectedLayers,
   selectAllVisibleLayers,
   setDropShadowVisibility,
   toggleLayerLock,
@@ -35,16 +41,26 @@ import {
   type CanvasRenderSettings,
   type LayerAlignMode,
   type LayerBounds,
+  type RasterCompositeLayerState,
   type SvgLayerItem,
   type SvgTextItem,
 } from './utils/svgLayerEngine';
 import {
   buildCompiledSvg,
+  buildStandaloneLayerSvg,
+  buildStandaloneLayerSvgBatch,
   compileBlackFilmSvg,
   exportSvgAsPng,
   parseEditableSvgDocument,
+  removeStrayFlecksFromSvgLayer,
+  removeSvgGroupsByIds,
+  replaceSvgLayerWithLiveText,
+  splitSvgLayerIntoIndividualLayers,
+  triggerHtmlDownload,
+  triggerMultiSvgDownload,
   triggerSvgDownload,
 } from './utils/svgDomBridge';
+import type { LiveTextReplacementOptions } from './utils/vectorCleanup';
 import {
   renderAllPdfThumbnails,
   renderPdfPageToDataUrl,
@@ -78,13 +94,25 @@ import {
   downloadStrataArchive,
   loadLocalRestorePoints,
   loadWorkspaceFromLocalStorage,
-  saveLocalRestorePoints,
-  saveWorkspaceToLocalStorage,
   unpackStrataArchive,
   type LocalRestorePoint,
   type PersistedBrandBundle,
   type StrataWorkspaceSnapshot,
 } from './utils/strataPackageFormat';
+import {
+  MAX_LOCAL_RESTORE_POINTS,
+  clearOlderRestorePointsInIndexedDb,
+  computeSnapshotSizeStats,
+  formatStorageBytes,
+  hydrateFromIndexedDbWithMigration,
+  saveRestorePointsToIndexedDb,
+  saveWorkspaceToIndexedDb,
+  type LocalStorageEngine,
+} from './utils/strataIndexedDb';
+import {
+  buildWorkspaceUrlSearch,
+  parseWorkspaceUrl,
+} from './utils/urlWorkspaceSync';
 import {
   createHistoryStack,
   pushHistorySnapshot,
@@ -92,14 +120,23 @@ import {
   undoHistorySnapshot,
   type HistoryStack,
 } from './utils/historyStack';
-import { ONBOARDING_CHECKLIST_ITEMS, startUkOohTour } from './utils/driverTourEngine';
+import {
+  ONBOARDING_CHECKLIST_ITEMS,
+  startUkOohTour,
+  startVectorTraceCleanupTour,
+  startWelcomeSignPrintSopTour,
+} from './utils/driverTourEngine';
 import type {
   MockupPrintZoneId,
   MockupSceneId,
   TshirtShadeId,
 } from './data/mockupScenes';
 import { isUkOohSceneId, type UkOohAudienceMode } from './data/ukOohGuide';
-import { StudioHeader, type WorkspaceTab } from './components/StudioHeader';
+import {
+  StudioHeader,
+  type ExperienceMode,
+  type WorkspaceTab,
+} from './components/StudioHeader';
 import { BrandSwitcherBar } from './components/BrandSwitcherBar';
 import { LayerStackPanel } from './components/LayerStackPanel';
 import { PdfSheetsPanel, type PdfSourceMode } from './components/PdfSheetsPanel';
@@ -114,9 +151,11 @@ import { LayerInspectorPanel } from './components/LayerInspectorPanel';
 import { MockupsPanel, type MockupInkMode } from './components/MockupsPanel';
 import {
   MockupViewport,
-  renderMockupCompositeToPng,
+  renderMockupCompositeToBlob,
   resolveMockupCrestSvg,
 } from './components/MockupViewport';
+import { SignTraceComparatorModal } from './components/SignTraceComparatorModal';
+import { PrintCheckoutModal } from './components/PrintCheckoutModal';
 import { BrandKitPanel } from './components/BrandKitPanel';
 import { BrandKitViewport, type BrandKitSubView } from './components/BrandKitViewport';
 import { BrandOnboardingWizardModal } from './components/BrandOnboardingWizardModal';
@@ -125,6 +164,17 @@ import { ClientPitchModal } from './components/ClientPitchModal';
 import { StudioGuideModal } from './components/StudioGuideModal';
 import { AboutStrataModal } from './components/AboutStrataModal';
 import { KeyboardShortcutsModal } from './components/KeyboardShortcutsModal';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
+import {
+  TAB_COMMAND_META,
+  type CommandPaletteItem,
+} from './utils/commandPaletteEngine';
+import { exportDualFormatLayerPackZip } from './utils/dualLayerExporter';
+import { ExportPreviewModal } from './components/ExportPreviewModal';
+import type {
+  ExportMediaFormat,
+  ExportSourceKind,
+} from './utils/exportPreviewEngine';
 import {
   loadCustomShortcuts,
   matchesShortcut,
@@ -141,9 +191,22 @@ import {
   InteriorsWallpaperStudio,
   type PendingInteriorsTourRequest,
 } from './components/InteriorsWallpaperStudio';
+import { ScrollytellingShowcase } from './components/ScrollytellingShowcase';
+import { SHARON_HOUSE_OF_US_SVG } from './data/sharonHouseOfUsSvg';
 import { Layers, SlidersHorizontal, X } from 'lucide-react';
 
 const GUEST_HUB_STORAGE_KEY = 'strata_studio_guest_hub_v1';
+const EXPERIENCE_MODE_STORAGE_KEY = 'strata_studio_experience_mode_v1';
+
+function loadExperienceMode(): ExperienceMode {
+  if (typeof window === 'undefined') return 'pro';
+  try {
+    const raw = window.localStorage.getItem(EXPERIENCE_MODE_STORAGE_KEY);
+    return raw === 'easy' ? 'easy' : 'pro';
+  } catch {
+    return 'pro';
+  }
+}
 
 function loadGuestHubSubmissions(): GuestHubSubmission[] {
   if (typeof window === 'undefined') return [];
@@ -231,6 +294,9 @@ function createInlineExactSlot(profile: BrandProfile): WorkspaceDocumentSlot | n
     sourceLabel: `${profile.name} Exact Bezier Vectors`,
     selectedLayerId:
       applied.layers.find((l) => l.id === profile.defaultSelectedLayerId)?.id ??
+      applied.layers.find(
+        (l) => l.visible && l.plateTag !== 'backing' && l.plateTag !== 'shadow'
+      )?.id ??
       applied.layers[0]?.id ??
       null,
     pathCount: profile.exactVectorPathCount ?? null,
@@ -364,8 +430,21 @@ function buildFallbackTm3(profile: BrandProfile): UkipoTm3FilingMeta {
 }
 
 export default function App() {
-  // Load initial guest workspace from browser localStorage (no login required)
+  // Initial URL query-param check (allows deep-linking ?tab=...&brand=...)
+  const initialUrlState = useMemo(
+    () => (typeof window !== 'undefined' ? parseWorkspaceUrl(window.location.search) : { tab: null, brandId: null }),
+    []
+  );
+
+  // Synchronous legacy fallback seed while IndexedDB hydrates asynchronously
   const initialSaved = useMemo(() => loadWorkspaceFromLocalStorage(), []);
+
+  const [storageEngine, setStorageEngine] = useState<LocalStorageEngine>('indexeddb');
+  const [storageQuotaBytes, setStorageQuotaBytes] = useState<number | null>(null);
+  const [migratedFromLegacy, setMigratedFromLegacy] = useState<boolean>(false);
+  const [idbHydrated, setIdbHydrated] = useState<boolean>(false);
+  const pendingUrlBrandRef = useRef<string | null>(initialUrlState.brandId);
+  const skipNextUrlPushRef = useRef<boolean>(true);
 
   const [customBrands, setCustomBrands] = useState<BrandProfile[]>(
     () => initialSaved?.customBrands ?? []
@@ -382,6 +461,17 @@ export default function App() {
   );
 
   const [activeBrandId, setActiveBrandId] = useState<BrandId>(() => {
+    const urlBrand = initialUrlState.brandId;
+    if (
+      urlBrand &&
+      (urlBrand === 'nostalgia' ||
+        urlBrand === 'sharon' ||
+        urlBrand === 'aktops' ||
+        urlBrand === 'strata' ||
+        initialSaved?.customBrands?.some((b) => b.id === urlBrand))
+    ) {
+      return urlBrand;
+    }
     const savedId = initialSaved?.preferences?.activeBrandId;
     if (
       savedId &&
@@ -446,6 +536,24 @@ export default function App() {
   const [showStudioGuide, setShowStudioGuide] = useState(false);
   const [showAboutStrata, setShowAboutStrata] = useState(false);
   const [showKeyboardShortcutsModal, setShowKeyboardShortcutsModal] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [dualPackBusy, setDualPackBusy] = useState(false);
+  const [cleanupBeforeByBrand, setCleanupBeforeByBrand] = useState<
+    Record<string, { beforeSvg: string; label: string }>
+  >({});
+  const [cleanupCompareActive, setCleanupCompareActive] = useState(false);
+  const [exportPreviewState, setExportPreviewState] = useState<{
+    open: boolean;
+    sourceKind: ExportSourceKind;
+    initialFormat: ExportMediaFormat;
+    initialTransparent: boolean;
+    mockupSvgOverride?: string;
+  }>({
+    open: false,
+    sourceKind: 'artwork',
+    initialFormat: 'png',
+    initialTransparent: true,
+  });
   const [customShortcuts, setCustomShortcuts] = useState<
     Record<StudioShortcutAction, ShortcutBinding>
   >(() => loadCustomShortcuts());
@@ -506,8 +614,19 @@ export default function App() {
     [activeBrandId]
   );
 
-  // Navigation & artboard view state (default to Template Hub for instant discovery)
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('hub');
+  // Navigation & artboard view state (supports deep-linking via ?tab=...)
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(() => initialUrlState.tab ?? 'hub');
+  const [experienceMode, setExperienceMode] = useState<ExperienceMode>(() =>
+    loadExperienceMode()
+  );
+  const handleChangeExperienceMode = useCallback((mode: ExperienceMode) => {
+    setExperienceMode(mode);
+    try {
+      window.localStorage.setItem(EXPERIENCE_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage quota / privacy errors
+    }
+  }, []);
   const [brandKitSubView, setBrandKitSubView] = useState<BrandKitSubView>('kit');
   const [viewMode, setViewMode] = useState<ArtboardViewMode>('svg');
   const [zoom, setZoom] = useState<number>(1);
@@ -533,6 +652,19 @@ export default function App() {
   const [ukOohGuideOpen, setUkOohGuideOpen] = useState<boolean>(false);
   const [ukOohAudienceMode, setUkOohAudienceMode] = useState<UkOohAudienceMode>('teen');
   const [ukOohSafeZones, setUkOohSafeZones] = useState<boolean>(false);
+  const [customSignImageUrl, setCustomSignImageUrl] = useState<string | null>(
+    '/assets/aistudio/00000168-PHOTO-2026-12-29-15-01-57_3ee05803.jpg'
+  );
+  const [customSignOverlaySvgUrl, setCustomSignOverlaySvgUrl] = useState<string | null>(null);
+  const [customSignImageLabel, setCustomSignImageLabel] = useState<string | null>(
+    'Samuel & Joanita (Target · ChatGPT)'
+  );
+  const [customSignFit, setCustomSignFit] = useState<'cover' | 'contain' | 'safe'>('contain');
+  const [customSignNote, setCustomSignNote] = useState<string | null>(
+    'Her desired design · 1005×1565 px (1.57 MP, 2:3) · ~43 DPI at A1 / ~61 DPI at A2 / ~86 DPI at A3 · WhatsApp stripped EXIF/C2PA/OpenAI tags (0 visible watermarks).'
+  );
+  const [traceLabOpen, setTraceLabOpen] = useState<boolean>(false);
+  const [printCheckoutModalOpen, setPrintCheckoutModalOpen] = useState<boolean>(false);
 
   // Read-only shared client review link (#review=) state
   const [sharedReview, setSharedReview] = useState<ShareReviewPayload | null>(null);
@@ -580,14 +712,39 @@ export default function App() {
     BRAND_PROFILES.nostalgia.productionSheets[0].recommendedPrompt
   );
   const [aspectRatio, setAspectRatio] = useState<string>('1:1');
+  const [showCropFrame, setShowCropFrame] = useState<boolean>(false);
+  const [shortcutToast, setShortcutToast] = useState<string | null>(null);
+  const shortcutToastTimerRef = useRef<number | null>(null);
+  const showShortcutToast = useCallback((message: string) => {
+    setShortcutToast(message);
+    if (shortcutToastTimerRef.current !== null) {
+      window.clearTimeout(shortcutToastTimerRef.current);
+    }
+    shortcutToastTimerRef.current = window.setTimeout(() => {
+      setShortcutToast(null);
+      shortcutToastTimerRef.current = null;
+    }, 1800);
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (shortcutToastTimerRef.current !== null) {
+        window.clearTimeout(shortcutToastTimerRef.current);
+      }
+    };
+  }, []);
   const [isGenerating, setIsGenerating] = useState<
     'svg' | 'raster' | 'cutout' | null
   >(null);
   const [rasterLayers, setRasterLayers] = useState<RasterLayerItem[]>([]);
+  const [rasterCompositeByBrand, setRasterCompositeByBrand] = useState<
+    Record<string, RasterCompositeLayerState>
+  >({});
 
   // Active document slot resolver
   const activeDoc =
     artworkMode === 'exact-pdf' && exactDoc ? exactDoc : editableDoc;
+  const activeRasterComposite =
+    rasterCompositeByBrand[brand.id] ?? DEFAULT_RASTER_COMPOSITE;
 
   const activeTm3 = tm3ByBrand[brand.id] ?? buildFallbackTm3(brand);
   const activeApproval = approvalsByBrand[brand.id] ?? createDefaultApproval();
@@ -632,16 +789,155 @@ export default function App() {
     citations,
   ]);
 
-  // Debounced auto-save to browser localStorage in Guest Mode
+  // Hydrate full-resolution workspace & restore points from IndexedDB (migrating legacy localStorage once)
   useEffect(() => {
+    let cancelled = false;
+    hydrateFromIndexedDbWithMigration().then((hydrated) => {
+      if (cancelled) return;
+      setStorageEngine(hydrated.engine);
+      setStorageQuotaBytes(hydrated.quotaBytes);
+      setMigratedFromLegacy(hydrated.migratedFromLegacy);
+
+      if (hydrated.workspace) {
+        const ws = hydrated.workspace;
+        const nextCustom = ws.customBrands ?? [];
+        setCustomBrands(nextCustom);
+        setBundles(
+          hydrateBundlesFromSnapshot(
+            ws.bundles,
+            nextCustom,
+            nostalgiaExactRef.current?.svg ?? null
+          )
+        );
+        setTm3ByBrand({
+          ...DEFAULT_TM3_BY_BRAND,
+          ...(ws.tm3ByBrand ?? {}),
+        });
+        setApprovalsByBrand(ws.approvalsByBrand ?? {});
+        if (ws.citations && ws.citations.length > 0) {
+          setCitations(ws.citations);
+        }
+        if (ws.preferences?.completedChecklistIds) {
+          setCompletedChecklistIds(ws.preferences.completedChecklistIds);
+        }
+        setLastAutoSavedAt(ws.savedAt ?? null);
+
+        const desiredUrlBrand = pendingUrlBrandRef.current;
+        const candidateBrand =
+          desiredUrlBrand &&
+          (desiredUrlBrand === 'nostalgia' ||
+            desiredUrlBrand === 'sharon' ||
+            desiredUrlBrand === 'aktops' ||
+            desiredUrlBrand === 'strata' ||
+            nextCustom.some((b) => b.id === desiredUrlBrand))
+            ? desiredUrlBrand
+            : ws.preferences?.activeBrandId;
+        if (
+          !initialUrlState.brandId &&
+          candidateBrand &&
+          (candidateBrand === 'nostalgia' ||
+            candidateBrand === 'sharon' ||
+            candidateBrand === 'aktops' ||
+            candidateBrand === 'strata' ||
+            nextCustom.some((b) => b.id === candidateBrand))
+        ) {
+          skipNextUrlPushRef.current = true;
+          setActiveBrandId(candidateBrand);
+        } else if (desiredUrlBrand && nextCustom.some((b) => b.id === desiredUrlBrand)) {
+          skipNextUrlPushRef.current = true;
+          setActiveBrandId(desiredUrlBrand);
+        }
+      }
+
+      if (hydrated.restorePoints.length > 0) {
+        setRestorePoints(hydrated.restorePoints);
+      }
+
+      pendingUrlBrandRef.current = null;
+      setIdbHydrated(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialUrlState.brandId]);
+
+  // Sync activeTab & activeBrandId <-> URL query parameters + browser Back/Forward
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const nextSearch = buildWorkspaceUrlSearch(window.location.search, {
+      tab: activeTab,
+      brandId: activeBrandId,
+    });
+    if (window.location.search !== nextSearch) {
+      const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+      if (skipNextUrlPushRef.current) {
+        skipNextUrlPushRef.current = false;
+        window.history.replaceState(null, '', nextUrl);
+      } else {
+        window.history.pushState(null, '', nextUrl);
+      }
+    } else {
+      skipNextUrlPushRef.current = false;
+    }
+  }, [activeTab, activeBrandId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      const parsed = parseWorkspaceUrl(window.location.search);
+      skipNextUrlPushRef.current = true;
+      if (parsed.tab) {
+        setActiveTab(parsed.tab);
+        setMobileDrawer('none');
+      }
+      if (
+        parsed.brandId &&
+        (parsed.brandId === 'nostalgia' ||
+          parsed.brandId === 'sharon' ||
+          parsed.brandId === 'aktops' ||
+          parsed.brandId === 'strata' ||
+          customBrands.some((b) => b.id === parsed.brandId))
+      ) {
+        setActiveBrandId(parsed.brandId);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [customBrands]);
+
+  const currentSnapshotForStorage = useMemo(
+    () => buildCurrentSnapshot(),
+    [buildCurrentSnapshot]
+  );
+
+  const storageStats = useMemo(
+    () =>
+      computeSnapshotSizeStats(currentSnapshotForStorage, restorePoints, {
+        engine: storageEngine,
+        quotaBytes: storageQuotaBytes,
+        migratedFromLegacy,
+      }),
+    [
+      currentSnapshotForStorage,
+      restorePoints,
+      storageEngine,
+      storageQuotaBytes,
+      migratedFromLegacy,
+    ]
+  );
+
+  // Debounced auto-save to IndexedDB (with automatic localStorage fallback)
+  useEffect(() => {
+    if (!idbHydrated) return;
     const timer = window.setTimeout(() => {
       const snap = buildCurrentSnapshot();
-      if (saveWorkspaceToLocalStorage(snap)) {
+      void saveWorkspaceToIndexedDb(snap).then((engineUsed) => {
+        setStorageEngine(engineUsed);
         setLastAutoSavedAt(snap.savedAt);
-      }
+      });
     }, 500);
     return () => window.clearTimeout(timer);
-  }, [buildCurrentSnapshot]);
+  }, [idbHydrated, buildCurrentSnapshot]);
 
   const updateActiveDoc = useCallback(
     (
@@ -715,82 +1011,7 @@ export default function App() {
     });
   }, [activeBrandId, historyByBrand]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
 
-      // Check configured Undo shortcut
-      if (matchesShortcut(e, customShortcuts.undo)) {
-        e.preventDefault();
-        handleUndo();
-        return;
-      }
-
-      // Check configured Redo shortcut
-      if (matchesShortcut(e, customShortcuts.redo)) {
-        e.preventDefault();
-        handleRedo();
-        return;
-      }
-
-      // Secondary standard Redo fallback (Ctrl+Y / Cmd+Y)
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        handleRedo();
-        return;
-      }
-
-      // Check configured cropping presets
-      if (matchesShortcut(e, customShortcuts.crop1_1)) {
-        e.preventDefault();
-        setAspectRatio('1:1');
-        return;
-      }
-      if (matchesShortcut(e, customShortcuts.crop9_16)) {
-        e.preventDefault();
-        setAspectRatio('9:16');
-        return;
-      }
-      if (matchesShortcut(e, customShortcuts.crop16_9)) {
-        e.preventDefault();
-        setAspectRatio('16:9');
-        return;
-      }
-      if (matchesShortcut(e, customShortcuts.crop4_5)) {
-        e.preventDefault();
-        setAspectRatio('4:5');
-        return;
-      }
-      if (matchesShortcut(e, customShortcuts.crop3_4)) {
-        e.preventDefault();
-        setAspectRatio('3:4');
-        return;
-      }
-      if (matchesShortcut(e, customShortcuts.crop4_3)) {
-        e.preventDefault();
-        setAspectRatio('4:3');
-        return;
-      }
-
-      // Toggle cheat sheet (? or Shift+/)
-      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
-        e.preventDefault();
-        setShowKeyboardShortcutsModal((prev) => !prev);
-        return;
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndo, handleRedo, setAspectRatio, customShortcuts]);
 
   // Switch active brand demo cleanly
   const handleSelectBrand = useCallback(
@@ -808,6 +1029,7 @@ export default function App() {
       setZoom(1);
       setViewMode('svg');
       setErrorBanner(null);
+      setCleanupCompareActive(false);
       setPrompt(nextBrand.productionSheets[0].recommendedPrompt);
       setAspectRatio(nextBrand.productionSheets[0].aspectRatio);
       markChecklistMilestone('switch-brand');
@@ -1105,6 +1327,143 @@ export default function App() {
     [effectiveSelectedLayerIds, updateActiveDoc]
   );
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Global Command Palette toggle (Cmd/Ctrl + K)
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((prev) => !prev);
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      // Check configured Undo shortcut
+      if (matchesShortcut(e, customShortcuts.undo)) {
+        e.preventDefault();
+        handleUndo();
+        showShortcutToast('Undid last change');
+        return;
+      }
+
+      // Check configured Redo shortcut
+      if (matchesShortcut(e, customShortcuts.redo)) {
+        e.preventDefault();
+        handleRedo();
+        showShortcutToast('Redid previous change');
+        return;
+      }
+
+      // Secondary standard Redo fallback (Ctrl+Y / Cmd+Y)
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        handleRedo();
+        showShortcutToast('Redid previous change');
+        return;
+      }
+
+      // Check configured cropping presets (enable live artboard crop frame + toast)
+      const cropActions: Array<[typeof customShortcuts.crop1_1, string]> = [
+        [customShortcuts.crop1_1, '1:1'],
+        [customShortcuts.crop9_16, '9:16'],
+        [customShortcuts.crop16_9, '16:9'],
+        [customShortcuts.crop4_5, '4:5'],
+        [customShortcuts.crop3_4, '3:4'],
+        [customShortcuts.crop4_3, '4:3'],
+      ];
+      for (const [binding, ratio] of cropActions) {
+        if (matchesShortcut(e, binding)) {
+          e.preventDefault();
+          setAspectRatio(ratio);
+          setShowCropFrame(true);
+          showShortcutToast(`Crop frame set to ${ratio}`);
+          return;
+        }
+      }
+
+      // Check configured tab switching shortcuts
+      const tabActions: Array<[typeof customShortcuts.tabHub, WorkspaceTab, string]> = [
+        [customShortcuts.tabHub, 'hub', 'Hub'],
+        [customShortcuts.tabInteriors, 'interiors', 'Interiors'],
+        [customShortcuts.tabLayers, 'layers', 'Layers'],
+        [customShortcuts.tabMockups, 'mockups', 'Mockups'],
+        [customShortcuts.tabBrandKit, 'brandkit', 'Brand Kit'],
+        [customShortcuts.tabSheets, 'sheets', 'PDF Sheets'],
+      ];
+      for (const [binding, tabId, label] of tabActions) {
+        if (matchesShortcut(e, binding)) {
+          e.preventDefault();
+          setActiveTab(tabId);
+          showShortcutToast(`Switched to ${label}`);
+          return;
+        }
+      }
+
+      // Check configured layer nudging shortcuts (Shift modifier = 10px step)
+      const nudgeActions: Array<[typeof customShortcuts.nudgeUp, number, number, string]> = [
+        [customShortcuts.nudgeUp, 0, -1, 'up'],
+        [customShortcuts.nudgeDown, 0, 1, 'down'],
+        [customShortcuts.nudgeLeft, -1, 0, 'left'],
+        [customShortcuts.nudgeRight, 1, 0, 'right'],
+      ];
+      for (const [binding, dxUnit, dyUnit, dirLabel] of nudgeActions) {
+        const matchesExact = matchesShortcut(e, binding);
+        const matchesShiftStep =
+          e.shiftKey &&
+          !binding.shift &&
+          matchesShortcut(
+            {
+              key: e.key,
+              ctrlKey: e.ctrlKey,
+              metaKey: e.metaKey,
+              altKey: e.altKey,
+              shiftKey: false,
+            } as KeyboardEvent,
+            binding
+          );
+        if ((matchesExact || matchesShiftStep) && activeTab === 'layers' && effectiveSelectedLayerIds.length > 0) {
+          e.preventDefault();
+          const hasUnlocked = activeDoc.layers.some(
+            (l) => effectiveSelectedLayerIds.includes(l.id) && !l.locked
+          );
+          const step = matchesShiftStep ? 10 : 1;
+          handleDragTransformDelta(dxUnit * step, dyUnit * step);
+          if (hasUnlocked) {
+            showShortcutToast(`Nudged ${dirLabel} ${step}px`);
+          }
+          return;
+        }
+      }
+
+      // Toggle cheat sheet (? or Shift+/)
+      if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+        e.preventDefault();
+        setShowKeyboardShortcutsModal((prev) => !prev);
+        return;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    handleUndo,
+    handleRedo,
+    customShortcuts,
+    activeTab,
+    activeDoc.layers,
+    effectiveSelectedLayerIds,
+    handleDragTransformDelta,
+    showShortcutToast,
+  ]);
+
   const handleResizeTransformScale = useCallback(
     (scaleFactor: number) => {
       if (effectiveSelectedLayerIds.length === 0) return;
@@ -1194,6 +1553,43 @@ export default function App() {
     [updateActiveDoc]
   );
 
+  const handleBatchSetVisibility = useCallback(
+    (layerIds: string[], visible: boolean) => {
+      if (layerIds.length === 0) return;
+      updateActiveBundle((bundle) => {
+        const isExact = bundle.artworkMode === 'exact-pdf' && Boolean(bundle.exactDoc);
+        const slot = isExact ? bundle.exactDoc! : bundle.editableDoc;
+        const nextSlot = {
+          ...slot,
+          layers: batchSetLayerVisibility(slot.layers, layerIds, visible),
+        };
+        return {
+          ...bundle,
+          exactDoc: isExact ? nextSlot : bundle.exactDoc,
+          editableDoc: isExact ? bundle.editableDoc : nextSlot,
+          settings: { ...bundle.settings, presetId: 'custom' },
+        };
+      }, true);
+      showShortcutToast(`${visible ? 'Shown' : 'Hidden'} ${layerIds.length} layer(s)`);
+    },
+    [updateActiveBundle, showShortcutToast]
+  );
+
+  const handleBatchSetLock = useCallback(
+    (layerIds: string[], locked: boolean) => {
+      if (layerIds.length === 0) return;
+      updateActiveDoc(
+        (prev) => ({
+          ...prev,
+          layers: batchSetLayerLock(prev.layers, layerIds, locked),
+        }),
+        true
+      );
+      showShortcutToast(`${locked ? 'Locked' : 'Unlocked'} ${layerIds.length} layer(s)`);
+    },
+    [updateActiveDoc, showShortcutToast]
+  );
+
   const handleMoveLayer = useCallback(
     (layerId: string, direction: 'up' | 'down' | 'top' | 'bottom') => {
       updateActiveDoc(
@@ -1228,7 +1624,7 @@ export default function App() {
       patch: Partial<
         Pick<
           SvgLayerItem,
-          'label' | 'opacity' | 'fillOverride' | 'strokeOverride' | 'visible'
+          'label' | 'opacity' | 'blendMode' | 'fillOverride' | 'strokeOverride' | 'visible'
         >
       >
     ) => {
@@ -1249,6 +1645,315 @@ export default function App() {
     },
     [updateActiveBundle]
   );
+
+  const handleUpdateRasterComposite = useCallback(
+    (patch: Partial<RasterCompositeLayerState>) => {
+      setRasterCompositeByBrand((prev) => ({
+        ...prev,
+        [brand.id]: {
+          ...(prev[brand.id] ?? DEFAULT_RASTER_COMPOSITE),
+          ...patch,
+        },
+      }));
+    },
+    [brand.id]
+  );
+
+  const handleUploadRasterComposite = useCallback(
+    (file: File) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!dataUrl) return;
+        setRasterCompositeByBrand((prev) => ({
+          ...prev,
+          [brand.id]: {
+            imageUrl: dataUrl,
+            label: file.name,
+            visible: true,
+            opacity: 0.9,
+            blendMode: prev[brand.id]?.blendMode ?? 'multiply',
+            placement: prev[brand.id]?.placement ?? 'above',
+          },
+        }));
+        showShortcutToast(`Attached raster "${file.name}" for live compositing`);
+      };
+      reader.readAsDataURL(file);
+    },
+    [brand.id, showShortcutToast]
+  );
+
+  const handleClearRasterComposite = useCallback(() => {
+    setRasterCompositeByBrand((prev) => {
+      const next = { ...prev };
+      delete next[brand.id];
+      return next;
+    });
+  }, [brand.id]);
+
+  const handleRemoveLayer = useCallback(
+    (layerId: string) => {
+      const targetLayer = activeDoc.layers.find((l) => l.id === layerId);
+      if (!targetLayer) return;
+      if (targetLayer.locked) {
+        showShortcutToast(`Unlock "${targetLayer.label}" before removing it`);
+        return;
+      }
+      if (activeDoc.layers.length <= 1) {
+        showShortcutToast('Cannot remove the last remaining layer');
+        return;
+      }
+
+      let nextSelectedFallback: string | null = null;
+      updateActiveBundle((bundle) => {
+        const isExact = bundle.artworkMode === 'exact-pdf' && Boolean(bundle.exactDoc);
+        const slot = isExact ? bundle.exactDoc! : bundle.editableDoc;
+        const target = slot.layers.find((l) => l.id === layerId);
+        if (!target || target.locked || slot.layers.length <= 1) return bundle;
+
+        const targetIdx = slot.layers.findIndex((l) => l.id === layerId);
+        const nextLayers = removeLayersByIds(slot.layers, [layerId]);
+        const nextBaseSvg = removeSvgGroupsByIds(slot.baseSvg, [layerId]);
+        const fallbackNext =
+          nextLayers.find(
+            (l) => l.visible && l.plateTag !== 'backing' && l.plateTag !== 'shadow'
+          )?.id ??
+          nextLayers[Math.min(targetIdx, nextLayers.length - 1)]?.id ??
+          nextLayers[0]?.id ??
+          null;
+
+        const nextSelectedId =
+          slot.selectedLayerId === layerId ? fallbackNext : slot.selectedLayerId;
+        nextSelectedFallback = nextSelectedId;
+
+        const nextSlot: WorkspaceDocumentSlot = {
+          ...slot,
+          baseSvg: nextBaseSvg,
+          layers: nextLayers,
+          selectedLayerId: nextSelectedId,
+        };
+
+        return {
+          ...bundle,
+          exactDoc: isExact ? nextSlot : bundle.exactDoc,
+          editableDoc: isExact ? bundle.editableDoc : nextSlot,
+          settings: { ...bundle.settings, presetId: 'custom' },
+        };
+      }, true);
+
+      setSelectedLayerIds((prev) => {
+        const remaining = prev.filter((id) => id !== layerId);
+        return remaining.length > 0
+          ? remaining
+          : nextSelectedFallback
+            ? [nextSelectedFallback]
+            : [];
+      });
+      showShortcutToast(`Removed "${targetLayer.label}" · Ctrl+Z to undo`);
+    },
+    [activeDoc.layers, updateActiveBundle, showShortcutToast]
+  );
+
+  const handleSplitLayerShapes = useCallback(
+    (layerId: string) => {
+      const targetLayer = activeDoc.layers.find((l) => l.id === layerId);
+      if (!targetLayer) return;
+      if (targetLayer.locked) {
+        showShortcutToast(`Unlock "${targetLayer.label}" before breaking apart shapes`);
+        return;
+      }
+
+      let splitCount = 0;
+      let firstCreatedId: string | null = null;
+      updateActiveBundle((bundle) => {
+        const isExact = bundle.artworkMode === 'exact-pdf' && Boolean(bundle.exactDoc);
+        const slot = isExact ? bundle.exactDoc! : bundle.editableDoc;
+        const res = splitSvgLayerIntoIndividualLayers(slot.baseSvg, layerId, slot.layers);
+        if (res.createdIds.length <= 1) return bundle;
+        splitCount = res.createdIds.length;
+        const nextSelected = res.createdIds[0] ?? slot.selectedLayerId;
+        firstCreatedId = nextSelected;
+
+        const nextSlot: WorkspaceDocumentSlot = {
+          ...slot,
+          baseSvg: res.nextBaseSvg,
+          layers: res.nextLayers,
+          selectedLayerId: nextSelected,
+        };
+
+        return {
+          ...bundle,
+          exactDoc: isExact ? nextSlot : bundle.exactDoc,
+          editableDoc: isExact ? bundle.editableDoc : nextSlot,
+          settings: { ...bundle.settings, presetId: 'custom' },
+        };
+      }, true);
+
+      if (splitCount > 1) {
+        if (firstCreatedId) setSelectedLayerIds([firstCreatedId]);
+        showShortcutToast(`Split into ${splitCount} editable shapes · Ctrl+Z to undo`);
+      } else {
+        showShortcutToast('Layer already contains a single shape');
+      }
+    },
+    [activeDoc.layers, updateActiveBundle, showShortcutToast]
+  );
+
+  const handleCleanStrayFlecks = useCallback(
+    (layerId: string, minSizePx: number) => {
+      const targetLayer = activeDoc.layers.find((l) => l.id === layerId);
+      if (!targetLayer) return;
+      if (targetLayer.locked) {
+        showShortcutToast(`Unlock "${targetLayer.label}" before cleaning flecks`);
+        return;
+      }
+
+      const checkRes = removeStrayFlecksFromSvgLayer(
+        activeDoc.baseSvg,
+        layerId,
+        activeDoc.layers,
+        minSizePx
+      );
+      if (checkRes.removedCount === 0) {
+        showShortcutToast(`No stray flecks found ≤${minSizePx}px in "${targetLayer.label}"`);
+        return;
+      }
+
+      const beforeSvg = buildCompiledSvg(
+        activeDoc.baseSvg,
+        activeDoc.layers,
+        activeDoc.textItems,
+        settings,
+        null,
+        true
+      );
+
+      updateActiveBundle((bundle) => {
+        const isExact = bundle.artworkMode === 'exact-pdf' && Boolean(bundle.exactDoc);
+        const slot = isExact ? bundle.exactDoc! : bundle.editableDoc;
+        const res = removeStrayFlecksFromSvgLayer(slot.baseSvg, layerId, slot.layers, minSizePx);
+        if (res.removedCount === 0) return bundle;
+        const nextSlot: WorkspaceDocumentSlot = {
+          ...slot,
+          baseSvg: res.nextBaseSvg,
+          layers: res.nextLayers,
+        };
+        return {
+          ...bundle,
+          exactDoc: isExact ? nextSlot : bundle.exactDoc,
+          editableDoc: isExact ? bundle.editableDoc : nextSlot,
+          settings: { ...bundle.settings, presetId: 'custom' },
+        };
+      }, true);
+
+      setCleanupBeforeByBrand((prev) => ({
+        ...prev,
+        [activeBrandId]: {
+          beforeSvg,
+          label: `Removed ${checkRes.removedCount} stray ${checkRes.removedCount === 1 ? 'fleck' : 'flecks'} (≤${minSizePx}px) in ${targetLayer.label}`,
+        },
+      }));
+      showShortcutToast(
+        `Removed ${checkRes.removedCount} stray ${checkRes.removedCount === 1 ? 'fleck' : 'flecks'} (≤${minSizePx}px) · Click Compare to inspect`
+      );
+    },
+    [
+      activeBrandId,
+      activeDoc.baseSvg,
+      activeDoc.layers,
+      activeDoc.textItems,
+      settings,
+      updateActiveBundle,
+      showShortcutToast,
+    ]
+  );
+
+  const handleReplaceLayerWithLiveText = useCallback(
+    (layerId: string, options: LiveTextReplacementOptions) => {
+      const targetLayer = activeDoc.layers.find((l) => l.id === layerId);
+      if (!targetLayer) return;
+      if (targetLayer.locked) {
+        showShortcutToast(`Unlock "${targetLayer.label}" before replacing with live font`);
+        return;
+      }
+      if (!options.text.trim()) return;
+
+      const checkRes = replaceSvgLayerWithLiveText(
+        activeDoc.baseSvg,
+        layerId,
+        activeDoc.layers,
+        activeDoc.textItems,
+        options
+      );
+      if (!checkRes.createdTextId) return;
+
+      const beforeSvg = buildCompiledSvg(
+        activeDoc.baseSvg,
+        activeDoc.layers,
+        activeDoc.textItems,
+        settings,
+        null,
+        true
+      );
+
+      updateActiveBundle((bundle) => {
+        const isExact = bundle.artworkMode === 'exact-pdf' && Boolean(bundle.exactDoc);
+        const slot = isExact ? bundle.exactDoc! : bundle.editableDoc;
+        const res = replaceSvgLayerWithLiveText(
+          slot.baseSvg,
+          layerId,
+          slot.layers,
+          slot.textItems,
+          options
+        );
+        if (!res.createdTextId) return bundle;
+        const nextSlot: WorkspaceDocumentSlot = {
+          ...slot,
+          baseSvg: res.nextBaseSvg,
+          layers: res.nextLayers,
+          textItems: res.nextTextItems,
+        };
+        return {
+          ...bundle,
+          exactDoc: isExact ? nextSlot : bundle.exactDoc,
+          editableDoc: isExact ? bundle.editableDoc : nextSlot,
+          settings: { ...bundle.settings, presetId: 'custom' },
+        };
+      }, true);
+
+      setCleanupBeforeByBrand((prev) => ({
+        ...prev,
+        [activeBrandId]: {
+          beforeSvg,
+          label: `Replaced "${targetLayer.label}" with live font "${options.text.trim()}"`,
+        },
+      }));
+      showShortcutToast(
+        `Replaced "${targetLayer.label}" with crisp live text "${options.text.trim()}" · Click Compare to inspect`
+      );
+    },
+    [
+      activeBrandId,
+      activeDoc.baseSvg,
+      activeDoc.layers,
+      activeDoc.textItems,
+      settings,
+      updateActiveBundle,
+      showShortcutToast,
+    ]
+  );
+
+  const handleRevertCleanup = useCallback(() => {
+    handleUndo();
+    setCleanupCompareActive(false);
+    setCleanupBeforeByBrand((prev) => {
+      if (!prev[activeBrandId]) return prev;
+      const next = { ...prev };
+      delete next[activeBrandId];
+      return next;
+    });
+    showShortcutToast('Reverted vector cleanup to previous state');
+  }, [activeBrandId, handleUndo, showShortcutToast]);
 
   const handleToggleDropShadow = useCallback(() => {
     const nextVisible = !dropShadowVisible;
@@ -1488,12 +2193,24 @@ export default function App() {
       tm3Meta: UkipoTm3FilingMeta;
       tracedSvg: string;
       totalPathCount: number;
+      sourceRasterUrl?: string;
     }) => {
-      const { profile, tm3Meta } = result;
+      const { profile, tm3Meta, sourceRasterUrl } = result;
       const newBundle = createBundleForProfile(profile);
       setCustomBrands((prev) => [...prev, profile]);
       setBundles((all) => ({ ...all, [profile.id]: newBundle }));
       setTm3ByBrand((all) => ({ ...all, [profile.id]: tm3Meta }));
+      if (sourceRasterUrl) {
+        setRasterCompositeByBrand((prev) => ({
+          ...prev,
+          [profile.id]: {
+            ...DEFAULT_RASTER_COMPOSITE,
+            imageUrl: sourceRasterUrl,
+            label: `${profile.name} Source Raster`,
+            visible: false,
+          },
+        }));
+      }
       setActiveBrandId(profile.id);
       setActiveTab('layers');
       setViewMode('svg');
@@ -1520,8 +2237,10 @@ export default function App() {
         snapshot: snap,
       };
       setRestorePoints((prev) => {
-        const next = [newPoint, ...prev].slice(0, 12);
-        saveLocalRestorePoints(next);
+        const next = [newPoint, ...prev].slice(0, MAX_LOCAL_RESTORE_POINTS);
+        void saveRestorePointsToIndexedDb(next).then((engineUsed) =>
+          setStorageEngine(engineUsed)
+        );
         return next;
       });
       markChecklistMilestone('strata-restore');
@@ -1577,8 +2296,20 @@ export default function App() {
   const handleDeleteRestorePoint = useCallback((id: string) => {
     setRestorePoints((prev) => {
       const next = prev.filter((p) => p.id !== id);
-      saveLocalRestorePoints(next);
+      void saveRestorePointsToIndexedDb(next).then((engineUsed) =>
+        setStorageEngine(engineUsed)
+      );
       return next;
+    });
+  }, []);
+
+  const handleTrimOlderBackups = useCallback(() => {
+    setRestorePoints((prev) => {
+      const kept = prev.slice(0, 3);
+      void clearOlderRestorePointsInIndexedDb(prev, 3).then((res) =>
+        setStorageEngine(res.engine)
+      );
+      return kept;
     });
   }, []);
 
@@ -1851,12 +2582,21 @@ export default function App() {
           setCustomSourceUrl(dataUrl);
           setSourcePreviewUrl(dataUrl);
           setCustomSourceMime(file.type || 'image/png');
+          setRasterCompositeByBrand((prev) => ({
+            ...prev,
+            [brand.id]: {
+              ...DEFAULT_RASTER_COMPOSITE,
+              imageUrl: dataUrl,
+              label: file.name,
+              visible: false,
+            },
+          }));
           setViewMode('pdf');
         };
         reader.readAsDataURL(file);
       }
     },
-    [updateActiveBundle]
+    [brand.id, updateActiveBundle]
   );
 
   // Resolve active source image for Nano Banana 3 server endpoints
@@ -2034,39 +2774,115 @@ export default function App() {
     }
   }, [getActiveSourceImage, aspectRatio, brand.slug]);
 
-  // Exports
+  // Exports (open live preview modal with format, resolution & quality controls)
   const handleExportSvg = useCallback(() => {
-    const slug =
-      settings.presetId === 'custom'
-        ? `${brand.slug}-custom`
-        : `${brand.slug}-${settings.presetId}`;
-    triggerSvgDownload(exportableLiveSvg, `${slug}.svg`);
-  }, [brand.slug, exportableLiveSvg, settings.presetId]);
+    setExportPreviewState({
+      open: true,
+      sourceKind: 'artwork',
+      initialFormat: 'svg',
+      initialTransparent: settings.checkerboard,
+    });
+  }, [settings.checkerboard]);
 
-  const handleExportPng = useCallback(
-    async (transparent: boolean) => {
-      try {
-        const bg = transparent ? null : settings.canvasBg;
-        await exportSvgAsPng(
-          exportableLiveSvg,
-          `${brand.slug}-${transparent ? 'alpha' : 'proof'}.png`,
-          bg,
-          2
-        );
-      } catch (err) {
-        setErrorBanner(
-          err instanceof Error ? err.message : 'Failed to export PNG.'
-        );
-      }
-    },
-    [brand.slug, exportableLiveSvg, settings.canvasBg]
-  );
+  const handleExportPng = useCallback((transparent: boolean) => {
+    setExportPreviewState({
+      open: true,
+      sourceKind: 'artwork',
+      initialFormat: 'png',
+      initialTransparent: transparent,
+    });
+  }, []);
 
   const handleCopySvgCode = useCallback(async () => {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(exportableLiveSvg);
     }
   }, [exportableLiveSvg]);
+
+  const handleExportSelectedLayerSvgs = useCallback(() => {
+    const targetLayers = resolveExportableSelectedLayers(
+      activeDoc.layers,
+      effectiveSelectedLayerIds,
+      activeDoc.selectedLayerId
+    );
+    if (targetLayers.length === 0) {
+      showShortcutToast('Select 1 or more vector layers to export');
+      return;
+    }
+
+    const exports = buildStandaloneLayerSvgBatch(
+      activeDoc.baseSvg,
+      targetLayers,
+      activeDoc.textItems,
+      settings,
+      brand.slug,
+      buildStandaloneLayerFilename
+    );
+    if (exports.length === 0) {
+      setErrorBanner('Could not extract selected vector layers from the current SVG document.');
+      return;
+    }
+
+    triggerMultiSvgDownload(exports);
+    showShortcutToast(
+      exports.length === 1
+        ? `Exported "${exports[0].label}" as standalone SVG`
+        : `Exported ${exports.length} standalone layer SVG files`
+    );
+  }, [
+    activeDoc.layers,
+    activeDoc.selectedLayerId,
+    activeDoc.baseSvg,
+    activeDoc.textItems,
+    effectiveSelectedLayerIds,
+    settings,
+    brand.slug,
+    showShortcutToast,
+  ]);
+
+  const handleExportDualLayerPack = useCallback(async () => {
+    const visibleLayers = activeDoc.layers.filter((l) => l.visible);
+    const targetLayers = visibleLayers.length > 0 ? visibleLayers : activeDoc.layers;
+    if (targetLayers.length === 0) {
+      showShortcutToast('No vector layers available to export');
+      return;
+    }
+
+    setDualPackBusy(true);
+    setErrorBanner(null);
+    try {
+      const res = await exportDualFormatLayerPackZip({
+        brandName: brand.name,
+        brandSlug: brand.slug,
+        baseSanitizedSvg: activeDoc.baseSvg,
+        masterCompiledSvg: exportableLiveSvg,
+        targetLayers,
+        textItems: activeDoc.textItems,
+        settings,
+        pngScale: 2,
+      });
+      showShortcutToast(
+        `Exported ${res.layerCount} layers (${res.pngCount} PNG + SVG) as .zip`
+      );
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : 'Failed to build dual-format PNG + SVG layer pack.'
+      );
+    } finally {
+      setDualPackBusy(false);
+    }
+  }, [
+    activeDoc.layers,
+    activeDoc.baseSvg,
+    activeDoc.textItems,
+    brand.name,
+    brand.slug,
+    exportableLiveSvg,
+    settings,
+    showShortcutToast,
+  ]);
 
   const handleDownloadFilmSvg = useCallback(
     (plate: 'green' | 'burgundy' | 'ink' | 'gold') => {
@@ -2137,41 +2953,55 @@ export default function App() {
     }
   }, [brand, activeDoc, activeTm3, artworkMode, brandPackMeta]);
 
-  const handleExportMockupPng = useCallback(
-    async (overrideSvg?: string) => {
-      setErrorBanner(null);
-      setIsExportingMockup(true);
-      try {
-        const svgToUse =
-          overrideSvg ||
-          resolveMockupCrestSvg({
-            brand,
-            sceneId: mockupScene,
-            tshirtShade,
-            inkMode: mockupInkMode,
-            baseSvg: activeDoc.baseSvg,
-            layers: activeDoc.layers,
-            textItems: activeDoc.textItems,
-            liveCompiledSvg: exportableLiveSvg,
-          });
-        await renderMockupCompositeToPng({
+  const handleExportMockupPng = useCallback((overrideSvg?: string) => {
+    setErrorBanner(null);
+    setExportPreviewState({
+      open: true,
+      sourceKind: 'mockup',
+      initialFormat: 'png',
+      initialTransparent: false,
+      mockupSvgOverride: overrideSvg,
+    });
+  }, []);
+
+  const renderMockupBlobForPreview = useCallback(
+    async (params: {
+      format: Exclude<ExportMediaFormat, 'svg'>;
+      scale: number;
+      qualityPercent: number;
+      targetDimensions?: { width: number; height: number } | null;
+    }) => {
+      const svgToUse =
+        exportPreviewState.mockupSvgOverride ||
+        resolveMockupCrestSvg({
           brand,
           sceneId: mockupScene,
           tshirtShade,
-          crestScale: mockupScale,
-          offsetX: mockupOffsetX,
-          offsetY: mockupOffsetY,
-          svgString: svgToUse,
+          inkMode: mockupInkMode,
+          baseSvg: activeDoc.baseSvg,
+          layers: activeDoc.layers,
+          textItems: activeDoc.textItems,
+          liveCompiledSvg: exportableLiveSvg,
         });
-      } catch (err) {
-        setErrorBanner(
-          err instanceof Error ? err.message : 'Failed to export mockup PNG.'
-        );
-      } finally {
-        setIsExportingMockup(false);
-      }
+      return renderMockupCompositeToBlob({
+        brand,
+        sceneId: mockupScene,
+        tshirtShade,
+        crestScale: mockupScale,
+        offsetX: mockupOffsetX,
+        offsetY: mockupOffsetY,
+        svgString: svgToUse,
+        format: params.format,
+        scale: params.scale,
+        qualityPercent: params.qualityPercent,
+        targetDimensions: params.targetDimensions,
+        customSignImageUrl,
+        customSignOverlaySvgUrl,
+        customSignFit,
+      });
     },
     [
+      exportPreviewState.mockupSvgOverride,
       brand,
       mockupScene,
       tshirtShade,
@@ -2181,6 +3011,9 @@ export default function App() {
       mockupOffsetY,
       activeDoc,
       exportableLiveSvg,
+      customSignImageUrl,
+      customSignOverlaySvgUrl,
+      customSignFit,
     ]
   );
 
@@ -2196,6 +3029,45 @@ export default function App() {
         : [],
     [selectedLayer, activeDoc.textItems]
   );
+
+  const selectedLayerForExportModal = useMemo(() => {
+    if (!exportPreviewState.open || exportPreviewState.sourceKind !== 'artwork') {
+      return null;
+    }
+    const targetLayers = resolveExportableSelectedLayers(
+      activeDoc.layers,
+      effectiveSelectedLayerIds,
+      activeDoc.selectedLayerId
+    );
+    return (
+      targetLayers.find((layer) => layer.id === activeDoc.selectedLayerId) ??
+      targetLayers[0] ??
+      selectedLayer ??
+      null
+    );
+  }, [
+    exportPreviewState.open,
+    exportPreviewState.sourceKind,
+    activeDoc.layers,
+    effectiveSelectedLayerIds,
+    activeDoc.selectedLayerId,
+    selectedLayer,
+  ]);
+
+  const selectedLayerExportSvg = useMemo(() => {
+    if (!selectedLayerForExportModal) return null;
+    return buildStandaloneLayerSvg(
+      activeDoc.baseSvg,
+      selectedLayerForExportModal,
+      activeDoc.textItems,
+      settings
+    );
+  }, [
+    selectedLayerForExportModal,
+    activeDoc.baseSvg,
+    activeDoc.textItems,
+    settings,
+  ]);
 
   const currentSheetMeta =
     brand.productionSheets.find((s) => s.pageNumber === selectedPage) ??
@@ -2265,9 +3137,19 @@ export default function App() {
       publishToHub: boolean;
       archetypeLabel: string;
       polarity: string;
+      targetTab?: 'layers' | 'mockups';
+      sourceRasterUrl?: string;
     }) => {
-      const { profile, tm3Meta, recommendedSceneId, publishToHub, archetypeLabel, polarity } =
-        payload;
+      const {
+        profile,
+        tm3Meta,
+        recommendedSceneId,
+        publishToHub,
+        archetypeLabel,
+        polarity,
+        targetTab = 'mockups',
+        sourceRasterUrl,
+      } = payload;
       const newBundle: BrandWorkspaceBundle = {
         ...createBundleForProfile(profile),
         mockupScene: recommendedSceneId,
@@ -2275,6 +3157,17 @@ export default function App() {
       setCustomBrands((prev) => [...prev, profile]);
       setBundles((all) => ({ ...all, [profile.id]: newBundle }));
       setTm3ByBrand((all) => ({ ...all, [profile.id]: tm3Meta }));
+      if (sourceRasterUrl) {
+        setRasterCompositeByBrand((prev) => ({
+          ...prev,
+          [profile.id]: {
+            ...DEFAULT_RASTER_COMPOSITE,
+            imageUrl: sourceRasterUrl,
+            label: `${profile.name} Source Raster`,
+            visible: false,
+          },
+        }));
+      }
       setActiveBrandId(profile.id);
 
       if (publishToHub) {
@@ -2297,7 +3190,7 @@ export default function App() {
         });
       }
 
-      setActiveTab('mockups');
+      setActiveTab(targetTab);
       setViewMode('svg');
       setZoom(1);
       setMockupScale(1);
@@ -2332,6 +3225,264 @@ export default function App() {
     [brand, exportableLiveSvg]
   );
 
+  const handleLoadHouseOfUsIntoLayers = useCallback(() => {
+    try {
+      const parsed = parseEditableSvgDocument(SHARON_HOUSE_OF_US_SVG);
+      setBundles((all) => {
+        const targetBrandId = 'sharon';
+        const baseBundle =
+          all[targetBrandId] ?? createBundleForProfile(BRAND_PROFILES.sharon);
+        const applied = applyEditionPreset(
+          parsed.layers,
+          'billboard-full',
+          BRAND_PROFILES.sharon.editionPresets,
+          'ink'
+        );
+        return {
+          ...all,
+          [targetBrandId]: {
+            ...baseBundle,
+            artworkMode: 'exact-pdf',
+            exactDoc: {
+              baseSvg: parsed.sanitizedSvg,
+              layers: applied.layers,
+              textItems: parsed.textItems,
+              sourceLabel: 'Sharon House of Us · 8 Layered PDF Groups',
+              selectedLayerId:
+                applied.layers.find((l) => l.id === 'layer-wordmark-house-of-us')?.id ??
+                applied.layers[0]?.id ??
+                null,
+              pathCount: parsed.layers.reduce((sum, l) => sum + l.pathCount, 0),
+            },
+            settings: {
+              ...initialSettingsForProfile(BRAND_PROFILES.sharon),
+              checkerboard: true,
+              canvasBg: '#FFFFFF',
+            },
+          },
+        };
+      });
+      setActiveBrandId('sharon');
+      setSelectedLayerIds([]);
+      setViewMode('svg');
+      setZoom(1);
+      setActiveTab('layers');
+      showShortcutToast('Loaded House of Us (8 <g> layers) — ready for Break Apart');
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error
+          ? err.message
+          : 'Could not load Sharon House of Us SVG into Layers.'
+      );
+    }
+  }, [showShortcutToast]);
+
+  const handleExportLayeredSvgFromScrolly = useCallback(
+    (svgMarkup: string, filename: string) => {
+      triggerSvgDownload(svgMarkup, filename);
+      showShortcutToast(`Exported ${filename}`);
+    },
+    [showShortcutToast]
+  );
+
+  const handleExportStandaloneScrollyHtml = useCallback(
+    (htmlMarkup: string, filename: string) => {
+      triggerHtmlDownload(htmlMarkup, filename);
+      showShortcutToast(`Downloaded interactive site: ${filename}`);
+    },
+    [showShortcutToast]
+  );
+
+  const handleQuickSaveBackup = useCallback(() => {
+    const timeLabel = new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    handleCreateRestorePoint(
+      `${brand.shortName} Snapshot · ${timeLabel}`,
+      `Quick local backup (${activeDoc.layers.length} layers)`
+    );
+    showShortcutToast(`Saved local backup for ${brand.shortName}`);
+  }, [handleCreateRestorePoint, brand.shortName, activeDoc.layers.length, showShortcutToast]);
+
+  const activeCleanupSnapshot = cleanupBeforeByBrand[activeBrandId] ?? null;
+
+  const commandPaletteItems = useMemo<CommandPaletteItem[]>(() => {
+    const navItems: CommandPaletteItem[] = TAB_COMMAND_META.map((meta) => ({
+      id: `nav-${meta.tab}`,
+      label: meta.label,
+      description: meta.description,
+      category: 'Navigation',
+      keywords: meta.keywords,
+      run: () => handleSelectTab(meta.tab),
+    }));
+
+    const brandItems: CommandPaletteItem[] = allBrands.map((item) => ({
+      id: `brand-${item.id}`,
+      label: item.name,
+      description:
+        item.id === activeBrandId ? 'Currently active brand workspace' : item.tagline,
+      category: 'Brands',
+      accentHex: item.accentHex,
+      keywords: [item.shortName, item.slug, item.tagline],
+      run: () => handleSelectBrand(item.id),
+    }));
+
+    const actionItems: CommandPaletteItem[] = [
+      {
+        id: 'action-quick-backup',
+        label: 'Save Quick Local Backup',
+        description: `Create an IndexedDB snapshot for ${brand.shortName}`,
+        category: 'Actions',
+        keywords: ['save', 'snapshot', 'restore', 'backup', 'indexeddb'],
+        run: handleQuickSaveBackup,
+      },
+      {
+        id: 'action-open-restore',
+        label: 'Open Restore Points & Storage Meter',
+        description: 'Inspect IndexedDB quota, restore older snapshots, or import .strata',
+        category: 'Actions',
+        keywords: ['backup', 'storage', 'quota', 'strata', 'import', 'trim'],
+        run: () => setShowRestoreModal(true),
+      },
+      {
+        id: 'action-export-dual-pack',
+        label: 'Export PNG + SVG Layer Pack (.zip)',
+        description: 'Bundle master SVG, standalone layer SVGs, and 2x transparent PNGs',
+        category: 'Actions',
+        keywords: ['zip', 'dual', 'png', 'svg', 'figma', 'layers', 'pack'],
+        run: () => {
+          void handleExportDualLayerPack();
+        },
+      },
+      {
+        id: 'action-export-svg',
+        label: 'Export Live Layered SVG',
+        description: 'Open export preview or download the active compiled artwork',
+        category: 'Actions',
+        keywords: ['download', 'vector', 'svg', 'export'],
+        run: handleExportSvg,
+      },
+      ...(activeCleanupSnapshot
+        ? [
+            {
+              id: 'action-compare-cleanup',
+              label: cleanupCompareActive
+                ? 'Close Vector Cleanup Compare'
+                : 'Compare Vector Cleanup (Before / After)',
+              description: activeCleanupSnapshot.label,
+              category: 'Actions' as const,
+              keywords: ['before', 'after', 'curtain', 'compare', 'flecks', 'cleanup'],
+              run: () => {
+                handleSelectTab('layers');
+                setViewMode('svg');
+                setCleanupCompareActive((prev) => !prev);
+              },
+            },
+          ]
+        : []),
+      {
+        id: 'action-undo',
+        label: 'Undo Last Change',
+        description: canUndo ? 'Step back one edit on the active brand' : 'Nothing to undo right now',
+        category: 'Actions',
+        shortcut: '⌘Z',
+        keywords: ['undo', 'revert', 'back'],
+        run: () => {
+          if (canUndo) {
+            handleUndo();
+            showShortcutToast('Undid last change');
+          }
+        },
+      },
+      {
+        id: 'action-redo',
+        label: 'Redo Change',
+        description: canRedo ? 'Re-apply the last undone edit' : 'Nothing to redo right now',
+        category: 'Actions',
+        shortcut: '⌘⇧Z',
+        keywords: ['redo', 'forward'],
+        run: () => {
+          if (canRedo) {
+            handleRedo();
+            showShortcutToast('Redid previous change');
+          }
+        },
+      },
+      {
+        id: 'action-new-brand',
+        label: 'Onboard New Brand (Auto-Trace)',
+        description: 'Trace a PNG or logo into editable Strata vector layers',
+        category: 'Actions',
+        keywords: ['create', 'upload', 'trace', 'logo', 'new'],
+        run: () => setShowNewBrandWizard(true),
+      },
+      {
+        id: 'action-client-pitch',
+        label: 'Open Client Pitch Mode',
+        description: 'Review approval status, preflight, and UKIPO filing summary',
+        category: 'Actions',
+        keywords: ['pitch', 'share', 'review', 'client', 'approval'],
+        run: () => setShowClientPitch(true),
+      },
+      {
+        id: 'action-studio-guide',
+        label: 'Open Studio Guide & Tours',
+        description: 'Interactive walkthroughs for tracing, mockups, and UK OOH',
+        category: 'Actions',
+        keywords: ['help', 'tour', 'guide', 'walkthrough'],
+        run: () => setShowStudioGuide(true),
+      },
+      {
+        id: 'action-shortcuts',
+        label: 'Keyboard Shortcuts Cheat Sheet',
+        description: 'View or customize studio keybindings',
+        category: 'Actions',
+        shortcut: '?',
+        keywords: ['keys', 'hotkeys', 'shortcuts'],
+        run: () => setShowKeyboardShortcutsModal(true),
+      },
+    ];
+
+    const modeItems: CommandPaletteItem[] = [
+      {
+        id: 'mode-easy',
+        label: 'Switch to Easy Mode',
+        description: 'Declutter inspector panels to essential editing controls',
+        category: 'Workspace Mode',
+        keywords: ['simple', 'beginner', 'clean', 'easy'],
+        run: () => handleChangeExperienceMode('easy'),
+      },
+      {
+        id: 'mode-pro',
+        label: 'Switch to Pro Mode',
+        description: 'Show full vector cleanup, spot plates, and export controls',
+        category: 'Workspace Mode',
+        keywords: ['advanced', 'full', 'pro', 'expert'],
+        run: () => handleChangeExperienceMode('pro'),
+      },
+    ];
+
+    return [...navItems, ...brandItems, ...actionItems, ...modeItems];
+  }, [
+    activeBrandId,
+    activeCleanupSnapshot,
+    allBrands,
+    brand.shortName,
+    canRedo,
+    canUndo,
+    cleanupCompareActive,
+    handleChangeExperienceMode,
+    handleExportDualLayerPack,
+    handleExportSvg,
+    handleQuickSaveBackup,
+    handleRedo,
+    handleSelectBrand,
+    handleSelectTab,
+    handleUndo,
+    showShortcutToast,
+  ]);
+
   const showRightInspector =
     activeTab === 'layers' || activeTab === 'sheets' || activeTab === 'text';
 
@@ -2357,6 +3508,12 @@ export default function App() {
         activeBrandId={activeBrandId}
         checklistDoneCount={completedChecklistIds.length}
         checklistTotalCount={ONBOARDING_CHECKLIST_ITEMS.length}
+        backupCount={restorePoints.length}
+        undoCount={activeHistory.past.length}
+        storageLabel={formatStorageBytes(storageStats.totalBytes)}
+        storageEngine={storageStats.engine}
+        storageRatio={storageStats.usageRatio}
+        onQuickSaveBackup={handleQuickSaveBackup}
         onSelectBrand={handleSelectBrand}
         onOpenNewBrandWizard={() => {
           setMobileDrawer('none');
@@ -2392,11 +3549,17 @@ export default function App() {
           onResetSelectedTransforms={handleResetSelectedTransforms}
           onToggleVisibility={handleToggleVisibility}
           onToggleLock={handleToggleLock}
+          onBatchSetVisibility={handleBatchSetVisibility}
+          onBatchSetLock={handleBatchSetLock}
           onMoveLayer={handleMoveLayer}
           onReorderLayerIndex={handleReorderLayerIndex}
+          onRemoveLayer={handleRemoveLayer}
           onApplyPreset={handleApplyPreset}
           onSelectSpotPlate={handleSelectSpotPlate}
           onToggleDropShadow={handleToggleDropShadow}
+          onExportSelectedLayerSvgs={handleExportSelectedLayerSvgs}
+          onExportDualLayerPack={handleExportDualLayerPack}
+          dualPackBusy={dualPackBusy}
         />
       )}
 
@@ -2452,6 +3615,54 @@ export default function App() {
           onExportMockupPng={() => handleExportMockupPng()}
           onGenerateLiveUkipoPdf={handleGenerateLiveUkipoPdf}
           onOpenTemplateHub={() => handleSelectTab('hub')}
+          customSignImageUrl={customSignImageUrl}
+          customSignOverlaySvgUrl={customSignOverlaySvgUrl}
+          customSignImageLabel={customSignImageLabel}
+          customSignFit={customSignFit}
+          customSignNote={customSignNote}
+          showSignSafeZones={ukOohSafeZones}
+          onUploadCustomSignImage={(file) => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const url = String(reader.result || '');
+              if (!url) return;
+              setCustomSignImageUrl(url);
+              setCustomSignOverlaySvgUrl(null);
+              setCustomSignImageLabel(file.name);
+              setCustomSignNote(null);
+              setUkOohSafeZones(true);
+              showShortcutToast(`Previewing "${file.name}" on Welcome Easel`);
+            };
+            reader.readAsDataURL(file);
+          }}
+          onSelectPresetSignImage={(preset) => {
+            setCustomSignImageUrl(preset.url);
+            setCustomSignOverlaySvgUrl(preset.overlaySvgUrl ?? null);
+            setCustomSignImageLabel(preset.label);
+            setCustomSignFit(preset.fit);
+            setCustomSignNote(preset.note);
+            setUkOohSafeZones(true);
+          }}
+          onChangeCustomSignFit={setCustomSignFit}
+          onClearCustomSignImage={() => {
+            setCustomSignImageUrl(null);
+            setCustomSignOverlaySvgUrl(null);
+            setCustomSignImageLabel(null);
+            setCustomSignNote(null);
+          }}
+          onToggleSignSafeZones={() => setUkOohSafeZones((prev) => !prev)}
+          onOpenTraceLab={() => setTraceLabOpen(true)}
+          onLaunchSignPrintSopTour={() => {
+            void startWelcomeSignPrintSopTour({
+              onOpenWelcomeEasel: () => {
+                handleSelectTab('mockups');
+                updateActiveBundle((b) => ({ ...b, mockupScene: 'event-welcome-easel' }));
+                setUkOohSafeZones(true);
+              },
+              onCompleteMilestone: markChecklistMilestone,
+            });
+          }}
+          onOpenPrintCheckout={() => setPrintCheckoutModalOpen(true)}
         />
       )}
 
@@ -2533,11 +3744,14 @@ export default function App() {
     <div className="min-h-screen lg:h-screen flex flex-col bg-[#F6F7F8] text-[#11181C] lg:overflow-hidden">
       <StudioHeader
         activeTab={activeTab}
+        experienceMode={experienceMode}
+        onChangeExperienceMode={handleChangeExperienceMode}
         onSelectTab={handleSelectTab}
         onExportSvg={handleExportSvg}
         onOpenGuide={() => setShowStudioGuide(true)}
         onOpenAbout={() => setShowAboutStrata(true)}
         onOpenShortcuts={() => setShowKeyboardShortcutsModal(true)}
+        onOpenCommandPalette={() => setShowCommandPalette(true)}
       />
 
       {/* Read-Only Shared Client Review Banner (#review=) or Invalid Token Guard */}
@@ -2585,7 +3799,7 @@ export default function App() {
       )}
 
       {/* Mobile-First In-Flow Drawer Trigger Strip (non-sticky so fixed chrome stays <=15%) */}
-      {activeTab !== 'hub' && activeTab !== 'interiors' && (
+      {activeTab !== 'hub' && activeTab !== 'interiors' && activeTab !== 'scrollytelling' && (
         <div
           aria-label="Mobile workspace panels"
           className="lg:hidden bg-white border-b border-[#E4E6E8] px-3 py-1.5 flex items-center gap-2 shrink-0"
@@ -2614,8 +3828,8 @@ export default function App() {
       )}
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
-        {/* Desktop Left Navigation / Tool Panel (hidden in full-width Hub & Interiors Studio) */}
-        {activeTab !== 'hub' && activeTab !== 'interiors' && (
+        {/* Desktop Left Navigation / Tool Panel (hidden in full-width Hub, Interiors & Scrollytelling) */}
+        {activeTab !== 'hub' && activeTab !== 'interiors' && activeTab !== 'scrollytelling' && (
           <aside
             aria-label="Workspace tools"
             className="hidden lg:flex w-[292px] xl:w-[310px] bg-white border-r border-[#E4E6E8] flex-col shrink-0 overflow-hidden"
@@ -2636,6 +3850,24 @@ export default function App() {
             onCreateDecomposedBrand={handleCreateDecomposedBrandFromHub}
             onPublishActiveBrandToHub={handlePublishActiveBrandToHub}
             onOpenInteriorsStudio={() => handleSelectTab('interiors')}
+            onOpenScrollytelling={() => handleSelectTab('scrollytelling')}
+            onLaunchVectorTraceTour={() => {
+              void startVectorTraceCleanupTour({
+                onSelectTab: handleSelectTab,
+                onCompleteMilestone: markChecklistMilestone,
+              });
+            }}
+          />
+        ) : activeTab === 'scrollytelling' ? (
+          <ScrollytellingShowcase
+            activeBrandName={brand.name}
+            activeCanvasSvg={exportableLiveSvg}
+            activeCanvasLayers={activeDoc.layers}
+            onLoadHouseOfUsIntoLayers={handleLoadHouseOfUsIntoLayers}
+            onOpenActiveLayersForBreakApart={() => handleSelectTab('layers')}
+            onExportLayeredSvg={handleExportLayeredSvgFromScrolly}
+            onExportStandaloneHtml={handleExportStandaloneScrollyHtml}
+            experienceMode={experienceMode}
           />
         ) : activeTab === 'interiors' ? (
           <InteriorsWallpaperStudio
@@ -2698,6 +3930,12 @@ export default function App() {
                 onCompleteMilestone: markChecklistMilestone,
               });
             }}
+            customSignImageUrl={customSignImageUrl}
+            customSignOverlaySvgUrl={customSignOverlaySvgUrl}
+            customSignImageLabel={customSignImageLabel}
+            customSignFit={customSignFit}
+            onChangeCustomSignFit={setCustomSignFit}
+            onOpenTraceLab={() => setTraceLabOpen(true)}
           />
         ) : activeTab === 'brandkit' ? (
           <BrandKitViewport
@@ -2748,6 +3986,7 @@ export default function App() {
                 : currentSheetMeta.fullTitle)
             }
             rasterLayers={rasterLayers}
+            rasterComposite={activeRasterComposite}
             isGenerating={isGenerating}
             errorBanner={errorBanner}
             onDismissError={() => setErrorBanner(null)}
@@ -2773,6 +4012,15 @@ export default function App() {
               handleApplyPreset(presetId);
               setViewMode('svg');
             }}
+            cropAspectRatio={aspectRatio}
+            showCropFrame={showCropFrame}
+            onChangeCropAspectRatio={setAspectRatio}
+            onToggleCropFrame={setShowCropFrame}
+            cleanupBeforeSvg={activeCleanupSnapshot?.beforeSvg ?? null}
+            cleanupCompareLabel={activeCleanupSnapshot?.label ?? null}
+            cleanupCompareActive={cleanupCompareActive}
+            onToggleCleanupCompare={setCleanupCompareActive}
+            onRevertCleanup={handleRevertCleanup}
           />
         )}
 
@@ -2782,23 +4030,34 @@ export default function App() {
             <LayerInspectorPanel
               brand={brand}
               selectedLayer={selectedLayer}
+              selectedLayerCount={effectiveSelectedLayerIds.length}
               selectedLayerIndex={selectedLayerIndex}
               totalLayers={activeDoc.layers.length}
               layerTexts={selectedLayerTexts}
               settings={settings}
               dropShadowVisible={dropShadowVisible}
               isZipping={isZipping}
+              rasterComposite={activeRasterComposite}
+              onUpdateRasterComposite={handleUpdateRasterComposite}
+              onUploadRasterComposite={handleUploadRasterComposite}
+              onClearRasterComposite={handleClearRasterComposite}
               onUpdateLayer={handleUpdateLayer}
               onReorderLayer={handleMoveLayer}
+              onSplitLayerShapes={handleSplitLayerShapes}
+              onRemoveLayer={handleRemoveLayer}
+              onCleanStrayFlecks={handleCleanStrayFlecks}
+              onReplaceWithLiveText={handleReplaceLayerWithLiveText}
               onUpdateText={handleUpdateText}
               onToggleWireframe={handleToggleWireframe}
               onToggleUkipoMonochrome={handleToggleUkipoMonochrome}
               onToggleDropShadow={handleToggleDropShadow}
               onExportSvg={handleExportSvg}
+              onExportSelectedLayerSvgs={handleExportSelectedLayerSvgs}
               onExportPng={handleExportPng}
               onExportBulkZip={handleExportBulkZip}
               onGenerateLiveUkipoPdf={handleGenerateLiveUkipoPdf}
               onCopySvgCode={handleCopySvgCode}
+              experienceMode={experienceMode}
             />
           </div>
         )}
@@ -2856,23 +4115,34 @@ export default function App() {
                   embedded
                   brand={brand}
                   selectedLayer={selectedLayer}
+                  selectedLayerCount={effectiveSelectedLayerIds.length}
                   selectedLayerIndex={selectedLayerIndex}
                   totalLayers={activeDoc.layers.length}
                   layerTexts={selectedLayerTexts}
                   settings={settings}
                   dropShadowVisible={dropShadowVisible}
                   isZipping={isZipping}
+                  rasterComposite={activeRasterComposite}
+                  onUpdateRasterComposite={handleUpdateRasterComposite}
+                  onUploadRasterComposite={handleUploadRasterComposite}
+                  onClearRasterComposite={handleClearRasterComposite}
                   onUpdateLayer={handleUpdateLayer}
                   onReorderLayer={handleMoveLayer}
+                  onSplitLayerShapes={handleSplitLayerShapes}
+                  onRemoveLayer={handleRemoveLayer}
+                  onCleanStrayFlecks={handleCleanStrayFlecks}
+                  onReplaceWithLiveText={handleReplaceLayerWithLiveText}
                   onUpdateText={handleUpdateText}
                   onToggleWireframe={handleToggleWireframe}
                   onToggleUkipoMonochrome={handleToggleUkipoMonochrome}
                   onToggleDropShadow={handleToggleDropShadow}
                   onExportSvg={handleExportSvg}
+                  onExportSelectedLayerSvgs={handleExportSelectedLayerSvgs}
                   onExportPng={handleExportPng}
                   onExportBulkZip={handleExportBulkZip}
                   onGenerateLiveUkipoPdf={handleGenerateLiveUkipoPdf}
                   onCopySvgCode={handleCopySvgCode}
+                  experienceMode={experienceMode}
                 />
               )}
             </div>
@@ -2890,7 +4160,8 @@ export default function App() {
       <RestorePointModal
         open={showRestoreModal}
         restorePoints={restorePoints}
-        currentSnapshot={showRestoreModal ? buildCurrentSnapshot() : null}
+        currentSnapshot={showRestoreModal ? currentSnapshotForStorage : null}
+        storageStats={storageStats}
         lastAutoSavedAt={lastAutoSavedAt}
         totalBrandCount={allBrands.length}
         customBrandCount={customBrands.length}
@@ -2898,6 +4169,7 @@ export default function App() {
         onCreateRestorePoint={handleCreateRestorePoint}
         onRestorePoint={handleRestorePoint}
         onDeleteRestorePoint={handleDeleteRestorePoint}
+        onTrimOlderBackups={handleTrimOlderBackups}
         onExportStrataFile={handleExportStrataFile}
         onImportStrataFile={handleImportStrataFile}
       />
@@ -2950,6 +4222,22 @@ export default function App() {
           handleSelectTab('interiors');
           setPendingInteriorsTour({ kind: 'ip', mode, nonce: Date.now() });
         }}
+        onLaunchVectorTraceTour={() => {
+          void startVectorTraceCleanupTour({
+            onSelectTab: handleSelectTab,
+            onCompleteMilestone: markChecklistMilestone,
+          });
+        }}
+        onLaunchSignPrintSopTour={() => {
+          void startWelcomeSignPrintSopTour({
+            onOpenWelcomeEasel: () => {
+              handleSelectTab('mockups');
+              updateActiveBundle((b) => ({ ...b, mockupScene: 'event-welcome-easel' }));
+              setUkOohSafeZones(true);
+            },
+            onCompleteMilestone: markChecklistMilestone,
+          });
+        }}
       />
 
       <AboutStrataModal
@@ -2965,7 +4253,75 @@ export default function App() {
         onUpdateShortcuts={setCustomShortcuts}
       />
 
+      <CommandPaletteModal
+        open={showCommandPalette}
+        items={commandPaletteItems}
+        onClose={() => setShowCommandPalette(false)}
+      />
+
+      <ExportPreviewModal
+        open={exportPreviewState.open}
+        sourceKind={exportPreviewState.sourceKind}
+        brandName={brand.name}
+        accentHex={brand.accentHex}
+        defaultFilenameStem={
+          exportPreviewState.sourceKind === 'mockup'
+            ? `${brand.slug}-mockup-${mockupScene}-${tshirtShade}`
+            : settings.presetId === 'custom'
+              ? `${brand.slug}-custom`
+              : `${brand.slug}-${settings.presetId}`
+        }
+        initialFormat={exportPreviewState.initialFormat}
+        initialTransparent={exportPreviewState.initialTransparent}
+        defaultCanvasBg={settings.canvasBg}
+        svgString={exportableLiveSvg}
+        renderMockupBlob={renderMockupBlobForPreview}
+        mockupLabel={`Mockup · ${mockupScene.replace(/-/g, ' ')}`}
+        selectedLayerLabel={selectedLayerForExportModal?.label ?? null}
+        selectedLayerSvg={selectedLayerExportSvg}
+        onCopySvg={handleCopySvgCode}
+        onClose={() =>
+          setExportPreviewState((prev) => ({ ...prev, open: false }))
+        }
+        onExported={(message) => showShortcutToast(message)}
+      />
+
+      {shortcutToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="shortcut-action-toast"
+          className="fixed bottom-16 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-3.5 py-2 rounded-md bg-[#11181C] text-white text-xs font-mono border border-white/15 shadow-lg whitespace-nowrap"
+        >
+          {shortcutToast}
+        </div>
+      )}
+
       <OfflineIndicator />
+      <SignTraceComparatorModal
+        open={traceLabOpen}
+        onClose={() => setTraceLabOpen(false)}
+        sourceImageUrl={
+          customSignImageUrl ||
+          '/assets/aistudio/00000168-PHOTO-2026-12-29-15-01-57_3ee05803.jpg'
+        }
+        sourceImageLabel={customSignImageLabel}
+        onApplyTracedArtwork={(payload) => {
+          setCustomSignImageUrl(payload.url);
+          setCustomSignOverlaySvgUrl(payload.overlaySvgUrl ?? null);
+          setCustomSignImageLabel(payload.label);
+          setCustomSignFit(payload.fit);
+          setCustomSignNote(payload.note);
+          setUkOohSafeZones(true);
+          showShortcutToast(`Applied "${payload.label}" to Welcome Easel`);
+        }}
+      />
+      <PrintCheckoutModal
+        open={printCheckoutModalOpen}
+        onClose={() => setPrintCheckoutModalOpen(false)}
+        currentSignLabel={customSignImageLabel ?? undefined}
+        isHybrid={Boolean(customSignImageUrl?.includes('3x_lossless') || customSignImageUrl?.includes('samuel_joanita'))}
+      />
     </div>
   );
 }

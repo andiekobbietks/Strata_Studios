@@ -1,11 +1,14 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  FileCheck2,
+  HelpCircle,
   Layers,
   Loader2,
   Search,
   Share2,
+  Sliders,
   Sparkles,
   Upload,
   Wand2,
@@ -27,6 +30,7 @@ import {
 } from '../data/aktopsBrand';
 import type { UkipoTm3FilingMeta } from '../data/ukipoKnowledgeHub';
 import {
+  FIT_TIER_GUIDE,
   analyzeVisualSemantics,
   buildPlatesFromTracedSummary,
   getUniversalHdMockupCatalog,
@@ -35,8 +39,11 @@ import {
 import {
   traceImageUrlToLayeredSvg,
   type RasterTraceResult,
+  type TraceOptions,
 } from '../utils/rasterVectorTracer';
 import { buildCustomBrandProfile } from '../utils/customBrandFactory';
+import { downloadLiveUkipoPdf } from '../utils/liveSvgToPdf';
+import { parseEditableSvgDocument } from '../utils/svgDomBridge';
 import type { MockupInkMode } from './MockupsPanel';
 import { StudioTooltip } from './StudioTooltip';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -70,9 +77,13 @@ interface TemplateMarketplaceHubProps {
     publishToHub: boolean;
     archetypeLabel: string;
     polarity: string;
+    targetTab?: 'layers' | 'mockups';
+    sourceRasterUrl?: string;
   }) => void;
   onPublishActiveBrandToHub: (archetypeLabel: string, polarity: string, recommendedSceneId: MockupSceneId) => void;
   onOpenInteriorsStudio?: () => void;
+  onOpenScrollytelling?: () => void;
+  onLaunchVectorTraceTour?: () => void;
 }
 
 type FilterCategory = 'all' | MockupHubCategory | 'guest-uploads';
@@ -86,6 +97,7 @@ const CATEGORY_TABS: Array<{ id: FilterCategory; label: string }> = [
   { id: 'hardware-desk', label: 'Hardware & Desk' },
   { id: 'apparel-retail', label: 'Apparel & Retail' },
   { id: 'editorial-web', label: 'Editorial & Web' },
+  { id: 'event-signage', label: 'Event & Wedding Signs' },
   { id: 'guest-uploads', label: 'Guest Uploads' },
 ];
 
@@ -99,19 +111,40 @@ export function TemplateMarketplaceHub({
   onCreateDecomposedBrand,
   onPublishActiveBrandToHub,
   onOpenInteriorsStudio,
+  onOpenScrollytelling,
+  onLaunchVectorTraceTour,
 }: TemplateMarketplaceHubProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const retraceTimerRef = useRef<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<FilterCategory>('all');
   const [isDecomposing, setIsDecomposing] = useState(false);
   const [decomposeError, setDecomposeError] = useState<string | null>(null);
+  const [hubTraceOpts, setHubTraceOpts] = useState<TraceOptions>({
+    plateCount: 3,
+    bgThreshold: 236,
+    denoiseMinPoints: 6,
+    smoothness: 0.65,
+    targetMaxDim: 2048,
+    colorToAlpha: true,
+    separationMode: 'elements',
+  });
   const [instantDrop, setInstantDrop] = useState<{
     name: string;
     trace: RasterTraceResult;
     semantics: VisualSemanticsReport;
     sourceUrl?: string;
+    isSvgUpload?: boolean;
   } | null>(null);
   const [publishedToast, setPublishedToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (retraceTimerRef.current !== null) {
+        window.clearTimeout(retraceTimerRef.current);
+      }
+    };
+  }, []);
 
   const universalCatalog = useMemo(() => getUniversalHdMockupCatalog(), []);
 
@@ -135,6 +168,14 @@ export function TemplateMarketplaceHub({
 
   const previewSvgForCards = instantDrop ? instantDrop.trace.svg : activeBrandCompiledSvg;
   const previewBrandLabel = instantDrop ? instantDrop.name : activeBrand.name;
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Could not read uploaded image file.'));
+      reader.readAsDataURL(file);
+    });
 
   const runInstantDecomposeFromBlob = async (file: File) => {
     setIsDecomposing(true);
@@ -178,26 +219,25 @@ export function TemplateMarketplaceHub({
           totalPathCount: trace.totalPathCount,
           brandName: cleanName,
         });
-        setInstantDrop({ name: cleanName, trace, semantics });
+        setInstantDrop({ name: cleanName, trace, semantics, isSvgUpload: true });
       } else {
-        const objUrl = URL.createObjectURL(file);
-        try {
-          const trace = await traceImageUrlToLayeredSvg(objUrl, {
-            plateCount: 3,
-            bgThreshold: 224,
-            denoiseMinPoints: 8,
-            smoothness: 1.0,
-            brandName: cleanName,
-          });
-          const semantics = analyzeVisualSemantics({
-            plates: buildPlatesFromTracedSummary(trace.plates),
-            totalPathCount: trace.totalPathCount,
-            brandName: cleanName,
-          });
-          setInstantDrop({ name: cleanName, trace, semantics });
-        } finally {
-          URL.revokeObjectURL(objUrl);
-        }
+        const dataUrl = await readFileAsDataUrl(file);
+        const trace = await traceImageUrlToLayeredSvg(dataUrl, {
+          ...hubTraceOpts,
+          brandName: cleanName,
+        });
+        const semantics = analyzeVisualSemantics({
+          plates: buildPlatesFromTracedSummary(trace.plates),
+          totalPathCount: trace.totalPathCount,
+          brandName: cleanName,
+        });
+        setInstantDrop({
+          name: cleanName,
+          trace,
+          semantics,
+          sourceUrl: dataUrl,
+          isSvgUpload: false,
+        });
       }
     } catch (err) {
       setDecomposeError(
@@ -216,12 +256,20 @@ export function TemplateMarketplaceHub({
   ) => {
     setIsDecomposing(true);
     setDecomposeError(null);
+    const nextOpts: TraceOptions = {
+      ...hubTraceOpts,
+      plateCount,
+      bgThreshold,
+      denoiseMinPoints: 6,
+      smoothness: 0.65,
+      targetMaxDim: hubTraceOpts.targetMaxDim ?? 2048,
+      colorToAlpha: hubTraceOpts.colorToAlpha !== false,
+      separationMode: hubTraceOpts.separationMode ?? 'elements',
+    };
+    setHubTraceOpts(nextOpts);
     try {
       const trace = await traceImageUrlToLayeredSvg(url, {
-        plateCount,
-        bgThreshold,
-        denoiseMinPoints: 10,
-        smoothness: 1.0,
+        ...nextOpts,
         brandName: demoName,
       });
       const semantics = analyzeVisualSemantics({
@@ -229,7 +277,13 @@ export function TemplateMarketplaceHub({
         totalPathCount: trace.totalPathCount,
         brandName: demoName,
       });
-      setInstantDrop({ name: demoName, trace, semantics, sourceUrl: url });
+      setInstantDrop({
+        name: demoName,
+        trace,
+        semantics,
+        sourceUrl: url,
+        isSvgUpload: false,
+      });
     } catch (err) {
       setDecomposeError(
         err instanceof Error ? err.message : 'Could not run sample decomposition.'
@@ -239,7 +293,55 @@ export function TemplateMarketplaceHub({
     }
   };
 
-  const handleOpenInstantDropInStudio = (publishToHub: boolean) => {
+  const handleRecalibrateInstantDrop = (
+    patch: Partial<TraceOptions>,
+    debounceMs = 0
+  ) => {
+    const nextOpts: TraceOptions = { ...hubTraceOpts, ...patch };
+    setHubTraceOpts(nextOpts);
+    if (!instantDrop?.sourceUrl || instantDrop.isSvgUpload) return;
+
+    const src = instantDrop.sourceUrl;
+    const brandTitle = instantDrop.name;
+    if (retraceTimerRef.current !== null) {
+      window.clearTimeout(retraceTimerRef.current);
+    }
+    retraceTimerRef.current = window.setTimeout(async () => {
+      setIsDecomposing(true);
+      setDecomposeError(null);
+      try {
+        const trace = await traceImageUrlToLayeredSvg(src, {
+          ...nextOpts,
+          brandName: brandTitle,
+        });
+        const semantics = analyzeVisualSemantics({
+          plates: buildPlatesFromTracedSummary(trace.plates),
+          totalPathCount: trace.totalPathCount,
+          brandName: brandTitle,
+        });
+        setInstantDrop((prev) =>
+          prev
+            ? {
+                ...prev,
+                trace,
+                semantics,
+              }
+            : null
+        );
+      } catch (err) {
+        setDecomposeError(
+          err instanceof Error ? err.message : 'Failed to recalibrate vector separation.'
+        );
+      } finally {
+        setIsDecomposing(false);
+      }
+    }, debounceMs);
+  };
+
+  const handleOpenInstantDropInStudio = (
+    publishToHub: boolean,
+    targetTab: 'layers' | 'mockups' = 'mockups'
+  ) => {
     if (!instantDrop) return;
     const { profile, tm3Meta } = buildCustomBrandProfile({
       name: instantDrop.name,
@@ -261,6 +363,27 @@ export function TemplateMarketplaceHub({
       publishToHub,
       archetypeLabel: instantDrop.semantics.archetypeLabel,
       polarity: instantDrop.semantics.polarity,
+      targetTab,
+      sourceRasterUrl: !instantDrop.isSvgUpload ? instantDrop.sourceUrl : undefined,
+    });
+  };
+
+  const handleDownloadInstantDropPdf = () => {
+    if (!instantDrop) return;
+    const { profile, tm3Meta } = buildCustomBrandProfile({
+      name: instantDrop.name,
+      tagline: `${instantDrop.semantics.archetypeLabel} · Decomposed via Strata Hub`,
+      tracedSvg: instantDrop.trace.svg,
+      plates: instantDrop.trace.plates,
+      totalPathCount: instantDrop.trace.totalPathCount,
+      niceClasses: [9, 25, 35, 42],
+    });
+    const parsed = parseEditableSvgDocument(instantDrop.trace.svg);
+    downloadLiveUkipoPdf({
+      brand: profile,
+      baseSvg: parsed.sanitizedSvg,
+      layers: parsed.layers,
+      tm3Meta,
     });
   };
 
@@ -362,7 +485,7 @@ export function TemplateMarketplaceHub({
                 Turn Any ChatGPT or AI Image into Editable Vectors &amp; HD Mockups
               </h1>
               <p className="text-xs sm:text-sm text-[#CADAF2] leading-relaxed">
-                Upload any raster logo or artwork to decompose it into layered cubic Bezier plates, analyze its visual semantics automatically, and preview it live across all 20 HD mockups—including Men&apos;s, Women&apos;s, Retail, and 6 UK Billboards &amp; London Transit scenes.
+                Upload any raster logo or artwork to decompose it into layered cubic Bezier plates, analyze its visual semantics automatically, and preview it live across all 21 HD mockups—including Men&apos;s, Women&apos;s, Retail, Event &amp; Wedding Easel, and 6 UK Billboards &amp; London Transit scenes.
               </p>
             </div>
 
@@ -381,6 +504,7 @@ export function TemplateMarketplaceHub({
               <button
                 type="button"
                 data-testid="hub-upload-ai-image-btn"
+                data-tour="hub-upload-logo"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isDecomposing}
                 className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 text-xs font-semibold text-[#080808] bg-[#19E660] hover:bg-[#35E973] disabled:opacity-60 rounded-md transition-colors whitespace-nowrap"
@@ -432,6 +556,18 @@ export function TemplateMarketplaceHub({
                 <ArrowRight className="w-3 h-3" aria-hidden="true" />
               </button>
             )}
+            {onOpenScrollytelling && (
+              <button
+                type="button"
+                data-testid="hub-open-scrollytelling-btn"
+                onClick={onOpenScrollytelling}
+                className="min-h-[40px] md:min-h-0 px-3 py-1.5 text-[11px] font-semibold bg-[#752C2D] hover:bg-[#5E2324] border border-[#9E4546] text-white rounded transition-colors inline-flex items-center gap-1.5"
+              >
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Sharon House of Us → Scrollytelling Exemplar (d3 / GSAP / CSS)</span>
+                <ArrowRight className="w-3 h-3" aria-hidden="true" />
+              </button>
+            )}
             <button
               type="button"
               data-testid="hub-demo-sharon-png"
@@ -471,6 +607,17 @@ export function TemplateMarketplaceHub({
             >
               London Tube &amp; UK Billboards Guide (6)
             </button>
+            {onLaunchVectorTraceTour && (
+              <button
+                type="button"
+                data-testid="hub-vector-trace-tour-btn"
+                onClick={onLaunchVectorTraceTour}
+                className="min-h-[40px] md:min-h-0 px-3 py-1.5 text-[11px] font-semibold bg-[#06152C] hover:bg-[#113A78] border border-[#51EC86] text-[#51EC86] rounded transition-colors inline-flex items-center gap-1.5"
+              >
+                <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>How to Upload &amp; Clean Trace (5-Step Guide)</span>
+              </button>
+            )}
           </div>
 
           {decomposeError && (
@@ -492,10 +639,10 @@ export function TemplateMarketplaceHub({
               data-testid="hub-instant-semantics-result"
               className="rounded-md bg-[#06152C] border border-[#19E660]/60 p-4 space-y-4"
             >
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className="w-16 h-14 rounded border border-[#164A99] p-1.5 flex items-center justify-center shrink-0 strata-svg-stage"
+                    className="w-20 h-16 rounded border border-[#164A99] p-1.5 flex items-center justify-center shrink-0 strata-svg-stage"
                     style={{ backgroundColor: instantDrop.semantics.recommendedBackdropHex }}
                     dangerouslySetInnerHTML={{ __html: instantDrop.trace.svg }}
                   />
@@ -505,7 +652,9 @@ export function TemplateMarketplaceHub({
                         {instantDrop.name}
                       </span>
                       <span className="text-[11px] font-mono text-[#19E660]">
-                        {instantDrop.trace.totalPathCount} Bezier paths · {instantDrop.trace.plates.length} spot plates
+                        {instantDrop.trace.totalPathCount} Bezier paths ·{' '}
+                        {instantDrop.trace.elementGroupCount ?? instantDrop.trace.plates.length} editable elements ·{' '}
+                        {instantDrop.trace.plates.length} spot plates
                       </span>
                     </div>
                     <p className="text-xs text-[#CADAF2] mt-0.5">
@@ -519,8 +668,28 @@ export function TemplateMarketplaceHub({
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
+                    data-testid="hub-edit-elements-btn"
+                    data-tour="hub-edit-elements"
+                    onClick={() => handleOpenInstantDropInStudio(false, 'layers')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-[#164A99] hover:bg-[#1D5BB8] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                    Clean &amp; Edit Elements
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="hub-download-ukipo-pdf-btn"
+                    data-tour="hub-download-pdf"
+                    onClick={handleDownloadInstantDropPdf}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#11181C] bg-white hover:bg-[#F2F4F6] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Download 9-Sheet PDF
+                  </button>
+                  <button
+                    type="button"
                     data-testid="hub-open-decomposed-btn"
-                    onClick={() => handleOpenInstantDropInStudio(true)}
+                    onClick={() => handleOpenInstantDropInStudio(true, 'mockups')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#080808] bg-[#19E660] hover:bg-[#35E973] rounded-md transition-colors whitespace-nowrap"
                   >
                     <Wand2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -535,6 +704,156 @@ export function TemplateMarketplaceHub({
                   </button>
                 </div>
               </div>
+
+              {/* Inline HD Trace Calibration Strip */}
+              {!instantDrop.isSvgUpload && instantDrop.sourceUrl && (
+                <div
+                  data-testid="hub-trace-calibration-bar"
+                  className="bg-[#091F40] border border-[#164A99] rounded-md px-3 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px]"
+                >
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#E7EEF8]">
+                    <Sliders className="w-3.5 h-3.5 text-[#51EC86]" aria-hidden="true" />
+                    Separation Quality
+                  </span>
+
+                  <div
+                    data-tour="hub-res-group"
+                    className="inline-flex items-center gap-1"
+                  >
+                    {[
+                      { value: 640, label: '640px' },
+                      { value: 1120, label: '1120px HD' },
+                      { value: 1440, label: '1440px Ultra' },
+                      { value: 2048, label: '2048px TTF' },
+                    ].map((res) => {
+                      const active = (hubTraceOpts.targetMaxDim ?? 2048) === res.value;
+                      return (
+                        <button
+                          key={res.value}
+                          type="button"
+                          data-testid={`hub-res-${res.value}`}
+                          disabled={isDecomposing}
+                          onClick={() =>
+                            handleRecalibrateInstantDrop({ targetMaxDim: res.value })
+                          }
+                          className={`px-2 py-1 rounded border text-[10px] font-medium transition-colors ${
+                            active
+                              ? 'bg-[#19E660] border-[#19E660] text-[#080808]'
+                              : 'bg-[#06152C] border-[#164A99] text-[#CADAF2] hover:border-[#51EC86]'
+                          }`}
+                        >
+                          {res.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    data-tour="hub-plates-group"
+                    className="inline-flex flex-wrap items-center gap-3"
+                  >
+                    <div className="inline-flex items-center gap-1.5">
+                      <span className="text-[#A2C0EB]">Plates:</span>
+                      {[1, 2, 3, 4].map((count) => {
+                        const active = hubTraceOpts.plateCount === count;
+                        return (
+                          <button
+                            key={count}
+                            type="button"
+                            data-testid={`hub-plates-${count}`}
+                            disabled={isDecomposing}
+                            onClick={() =>
+                              handleRecalibrateInstantDrop({ plateCount: count })
+                            }
+                            className={`w-6 h-6 rounded border text-[10px] font-mono font-semibold transition-colors ${
+                              active
+                                ? 'bg-white border-white text-[#080808]'
+                                : 'bg-[#06152C] border-[#164A99] text-[#CADAF2] hover:border-white'
+                            }`}
+                          >
+                            {count}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex rounded border border-[#164A99] bg-[#06152C] overflow-hidden">
+                      {[
+                        { id: 'elements' as const, label: 'Smart Elements' },
+                        { id: 'plates' as const, label: 'Plates Only' },
+                      ].map((mode) => {
+                        const active = (hubTraceOpts.separationMode ?? 'elements') === mode.id;
+                        return (
+                          <button
+                            key={mode.id}
+                            type="button"
+                            data-testid={`hub-sep-${mode.id}`}
+                            disabled={isDecomposing}
+                            onClick={() =>
+                              handleRecalibrateInstantDrop({ separationMode: mode.id })
+                            }
+                            className={`px-2 py-1 text-[10px] font-medium transition-colors ${
+                              active
+                                ? 'bg-[#164A99] text-white'
+                                : 'text-[#A2C0EB] hover:text-white'
+                            }`}
+                          >
+                            {mode.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label
+                    data-tour="hub-color-to-alpha"
+                    className="inline-flex items-center gap-1.5 text-[#CADAF2] cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="hub-color-to-alpha-toggle"
+                      checked={hubTraceOpts.colorToAlpha !== false}
+                      onChange={(e) =>
+                        handleRecalibrateInstantDrop({ colorToAlpha: e.target.checked })
+                      }
+                      className="accent-[#19E660]"
+                    />
+                    <span>Color-to-Alpha matte</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 text-[#CADAF2] ml-auto">
+                    <span>Paper strip</span>
+                    <input
+                      type="range"
+                      min={185}
+                      max={250}
+                      value={hubTraceOpts.bgThreshold}
+                      onChange={(e) =>
+                        handleRecalibrateInstantDrop(
+                          { bgThreshold: Number(e.target.value) },
+                          160
+                        )
+                      }
+                      className="w-24 accent-[#19E660]"
+                    />
+                    <span className="font-mono text-[10px] text-white w-7">
+                      {hubTraceOpts.bgThreshold}
+                    </span>
+                  </label>
+
+                  {onLaunchVectorTraceTour && (
+                    <button
+                      type="button"
+                      data-testid="hub-calibration-tour-btn"
+                      onClick={onLaunchVectorTraceTour}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#164A99] bg-[#06152C] hover:border-[#51EC86] text-[#51EC86] text-[10px] font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <HelpCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>Why 1440px &amp; Alpha?</span>
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Top 4 Auto-Matched HD Mockup Instant Previews */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -567,13 +886,22 @@ export function TemplateMarketplaceHub({
                       />
                     </div>
                     <div className="p-2.5">
-                      <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <div className="flex items-center justify-between gap-1.5 text-[11px]">
                         <span className="font-semibold text-white truncate">
                           {match.scene.shortLabel}
                         </span>
-                        <span className="font-mono text-[#19E660] shrink-0">
-                          {match.score}% fit
-                        </span>
+                        <StudioTooltip
+                          label={`${match.fitTier.label} · ~${match.contrastRatio.toFixed(1)}:1 contrast`}
+                          hint={`${match.fitTier.description} Rule-based preview guide (${match.recommendedInkMode} ink mode).`}
+                          side="top"
+                        >
+                          <span
+                            data-testid={`hub-drop-fit-badge-${match.scene.id}`}
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap shrink-0 cursor-help ${match.fitTier.darkBadgeClasses}`}
+                          >
+                            {match.fitTier.shortLabel}
+                          </span>
+                        </StudioTooltip>
                       </div>
                       <p className="text-[10px] text-[#A2C0EB] line-clamp-2 mt-0.5">
                         {match.reason}
@@ -768,6 +1096,35 @@ export function TemplateMarketplaceHub({
             })}
           </div>
 
+          {/* Match Guide Legend */}
+          {categoryFilter !== 'guest-uploads' && (
+            <div
+              data-testid="hub-match-guide-legend"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 bg-[#FAF9F6] border border-[#E4E6E8] rounded-md text-[11px] text-[#5A6570]"
+            >
+              <span className="font-semibold text-[#11181C] whitespace-nowrap">
+                Match guide:
+              </span>
+              {FIT_TIER_GUIDE.map((tier) => (
+                <StudioTooltip
+                  key={tier.key}
+                  label={tier.label}
+                  hint={`${tier.description} Estimated using polarity & contrast rules for quick previews.`}
+                  side="top"
+                >
+                  <span
+                    className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap cursor-help ${tier.badgeClasses}`}
+                  >
+                    {tier.label}
+                  </span>
+                </StudioTooltip>
+              ))}
+              <span className="text-[10px] text-[#68737D] sm:ml-auto">
+                Rule-based preview estimate · hover any badge for contrast details
+              </span>
+            </div>
+          )}
+
           {/* Guest Community Uploads View */}
           {categoryFilter === 'guest-uploads' ? (
             guestSubmissions.length === 0 ? (
@@ -887,14 +1244,23 @@ export function TemplateMarketplaceHub({
 
                     <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
                       <div>
-                        <div className="flex items-baseline justify-between gap-2">
+                        <div className="flex items-center justify-between gap-2">
                           <h3 className="text-xs font-semibold text-[#11181C] truncate">
                             {scene.label}
                           </h3>
                           {match && (
-                            <span className="text-[11px] font-mono tabular-nums font-semibold text-[#1C381D] shrink-0">
-                              {match.score}% fit
-                            </span>
+                            <StudioTooltip
+                              label={`${match.fitTier.label} · ~${match.contrastRatio.toFixed(1)}:1 contrast`}
+                              hint={`${match.fitTier.description} Suggested ink mode: ${match.recommendedInkMode}. Preview guide only — not a lab print proof.`}
+                              side="top"
+                            >
+                              <span
+                                data-testid={`hub-fit-badge-${scene.id}`}
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-medium whitespace-nowrap shrink-0 cursor-help ${match.fitTier.badgeClasses}`}
+                              >
+                                {match.fitTier.label}
+                              </span>
+                            </StudioTooltip>
                           )}
                         </div>
                         <p className="text-[11px] text-[#68737D] mt-0.5">
