@@ -4,9 +4,11 @@
 
 Build an independently implemented, framework-independent Strata restore engine and SDK. Existing upstream repositories are read-only research references. Strata will implement the required behaviours using its existing TypeScript/Vite/IndexedDB/ZIP stack, without adding runtime dependencies from the reference projects.
 
-## Planning reference
+## Planning references
 
-The programme uses the engineering discipline established in [AKTOps Repository Template](https://github.com/andiekobbietks/aktops-repo-template): explicit scope, SOP-style governance, PR checklists, branch discipline, security review, dependency hygiene and auditable acceptance criteria. AKTOps is a compact governance template, not a full project-management platform; this plan extends its controls with epics, issue-level acceptance criteria, dependency ordering and evidence requirements.
+The primary project-structure reference is [AgentSON](https://github.com/andiekobbietks/AgentSON), inspected on its default `master` branch. It demonstrates a mature spec-led repository pattern: a project charter, versioned schemas, architecture decision records, contributor/security/governance documents, a roadmap, changelog, status vocabulary, CI, examples, tests and citation metadata. Strata should adopt the relevant documentation and traceability practices without copying AgentSON's domain model or Python implementation.
+
+The governance reference is [AKTOps Repository Template](https://github.com/andiekobbietks/aktops-repo-template): SOP-style governance, branch rulesets, PR checklists, security review, dependency hygiene and auditable acceptance criteria. AKTOps is a compact governance template, not the most comprehensive application repository. The two references serve different purposes: AgentSON informs spec-led project structure; AKTOps informs repository governance.
 
 ## Current Strata baseline
 
